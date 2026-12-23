@@ -751,9 +751,7 @@ const ardiaGhDocFeed = (h, c) => {
 
 µb.ardiaGhDocExtract = function(text) {
     if ( text.startsWith('! ardia-ghdoc: prebuilt') ) {
-        if ( µb.ardiaGhDoc === null ) {
-            µb.ardiaGhDocLoadPrebuilt().then(( ) => µb.ardiaGhDocSyncCounts()).catch(( ) => {});
-        }
+        µb.ardiaGhDocLoadPrebuilt().then(( ) => µb.ardiaGhDocSyncCounts()).catch(( ) => {});
         return text;
     }
     const keep = [];
@@ -834,13 +832,11 @@ const ardiaGhDocFeed = (h, c) => {
     }
     const trimmed = m === n ? table : table.slice(0, m * 4);
     µb.ardiaGhDoc = { table: trimmed, count: m };
-    if ( m !== 0 ) {
-        Promise.resolve(io.toCache(ardiaGhDocCacheKey, {
-            magic: ardiaGhDocMagic,
-            table: trimmed,
-            count: m,
-        })).catch(( ) => {});
-    }
+    Promise.resolve(io.toCache(ardiaGhDocCacheKey, {
+        magic: ardiaGhDocMagic,
+        table: trimmed,
+        count: m,
+    })).catch(( ) => {});
     return keep.join('\n');
 };
 
@@ -988,7 +984,7 @@ const ardiaGhDocFeed = (h, c) => {
             cached.magic === ardiaGhDocMagic &&
             cached.table instanceof Uint32Array &&
             Number.isInteger(cached.count) &&
-            cached.count > 0 &&
+            cached.count >= 0 &&
             cached.count * 4 === cached.table.length
         ) {
             µb.ardiaGhDoc = { table: cached.table, count: cached.count };
