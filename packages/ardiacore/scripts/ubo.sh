@@ -734,14 +734,18 @@ const ardiaGhDocFeed = (h, c) => {
     h[3] = Math.imul(h[3] ^ c, ardiaGhDocPrime[3]) >>> 0;
 };
 µb.ardiaGhDoc = null;
+µb.ardiaGhDocEpoch = 0;
 
 µb.ardiaGhDocLoadPrebuilt = async function() {
+    const epoch = µb.ardiaGhDocEpoch;
     try {
         const resp = await fetch(vAPI.getURL(ardiaGhDocBinPath));
         if ( resp.ok === false ) { return false; }
         const buf = await resp.arrayBuffer();
         if ( buf.byteLength === 0 || (buf.byteLength & 15) !== 0 ) { return false; }
+        if ( epoch !== µb.ardiaGhDocEpoch ) { return false; }
         const table = new Uint32Array(buf);
+        µb.ardiaGhDocEpoch += 1;
         µb.ardiaGhDoc = { table, count: table.length >>> 2 };
         return true;
     } catch {
@@ -831,6 +835,7 @@ const ardiaGhDocFeed = (h, c) => {
         m += 1;
     }
     const trimmed = m === n ? table : table.slice(0, m * 4);
+    µb.ardiaGhDocEpoch += 1;
     µb.ardiaGhDoc = { table: trimmed, count: m };
     Promise.resolve(io.toCache(ardiaGhDocCacheKey, {
         magic: ardiaGhDocMagic,
@@ -956,6 +961,7 @@ const ardiaGhDocFeed = (h, c) => {
     const entry = µb.availableFilterLists?.[ardiaGhDocListKey];
     if ( entry === undefined ) { return; }
     if ( entry.off === true ) {
+        µb.ardiaGhDocEpoch += 1;
         µb.ardiaGhDoc = null;
         return;
     }
@@ -974,11 +980,17 @@ const ardiaGhDocFeed = (h, c) => {
 µb.ardiaGhDocRestore = async function() {
     µb.ardiaGhDocBadfilterCache.clear();
     if ( µb.availableFilterLists?.[ardiaGhDocListKey]?.off === true ) {
+        µb.ardiaGhDocEpoch += 1;
         µb.ardiaGhDoc = null;
         return;
     }
     if ( µb.ardiaGhDoc === null ) {
+        const epoch = µb.ardiaGhDocEpoch;
         const cached = await io.fromCache(ardiaGhDocCacheKey).catch(( ) => undefined);
+        if ( µb.ardiaGhDocEpoch !== epoch ) {
+            µb.ardiaGhDocSyncCounts();
+            return;
+        }
         if (
             cached &&
             cached.magic === ardiaGhDocMagic &&
@@ -987,6 +999,7 @@ const ardiaGhDocFeed = (h, c) => {
             cached.count >= 0 &&
             cached.count * 4 === cached.table.length
         ) {
+            µb.ardiaGhDocEpoch += 1;
             µb.ardiaGhDoc = { table: cached.table, count: cached.count };
         } else {
             await µb.ardiaGhDocLoadPrebuilt();
