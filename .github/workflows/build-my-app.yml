@@ -1,0 +1,35 @@
+name: Build my Ardia
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Get the graphics tools
+        run: xcodebuild -downloadComponent MetalToolchain
+
+      - name: Get the other tools
+        run: |
+          npm install -g pnpm@12
+          pnpm install
+
+      - name: Build the app
+        run: scripts/build-gpui-macos.sh --release --out build
+
+      - name: Zip the app
+        run: ditto -c -k --keepParent build/Ardia.app Ardia.zip
+
+      - name: Save it for download
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-ardia
+          path: Ardia.zip
