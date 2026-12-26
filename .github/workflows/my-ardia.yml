@@ -1,0 +1,226 @@
+name: My Ardia
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  push:
+    branches: [my-ardia]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if nothing changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: my-ardia
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'IndexedInflation/ardia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      mine: ${{ steps.plan.outputs.mine }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+      skipped: ${{ steps.plan.outputs.skipped }}
+      runner: ${{ steps.machine.outputs.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Keep the schedule switched on
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/my-ardia.yml/enable" || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: my-ardia
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - run: python3 .github/my-ardia/test_plan.py && python3 .github/my-ardia/test_appcast.py
+      - name: See what is already out
+        run: |
+          if gh release view --json tagName >/dev/null 2>&1; then
+            gh release download --pattern source.json
+          fi
+      - id: plan
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: python3 .github/my-ardia/plan.py
+      - name: Pick a build machine, switching kind after a failure
+        id: machine
+        run: |
+          failed="$(gh run list --workflow my-ardia.yml --status completed --limit 20 --json conclusion \
+            --jq '[.[].conclusion]|(index("success") // length)' || echo 0)"
+          if [ $((failed % 2)) = 0 ]; then echo "runner=macos-26-intel"; else echo "runner=macos-latest"; fi >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ needs.plan.outputs.runner }}
+    timeout-minutes: 350
+    outputs:
+      version: ${{ steps.merge.outputs.version }}
+      build: ${{ steps.merge.outputs.build }}
+      left: ${{ steps.merge.outputs.left }}
+      ready: ${{ steps.ready.outputs.yes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: merge
+        env:
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+          MINE: ${{ needs.plan.outputs.mine }}
+          SKIPPED: ${{ needs.plan.outputs.skipped }}
+        run: |
+          python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED"
+          . ./version.env
+          echo "version=$ARDIA_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+      - run: scripts/ci/metal-toolchain.sh
+      - run: npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')" && pnpm install --frozen-lockfile
+      - id: ready
+        run: echo yes=true >> "$GITHUB_OUTPUT"
+      - run: scripts/build-gpui-macos.sh --release --arch arm64 --out build
+      - run: ditto -c -k --keepParent build/Ardia.app Ardia.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: built
+          path: Ardia.zip
+          compression-level: 0
+          retention-days: 3
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    outputs:
+      ready: ${{ steps.ready.outputs.yes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - env:
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+          MINE: ${{ needs.plan.outputs.mine }}
+          SKIPPED: ${{ needs.plan.outputs.skipped }}
+        run: python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')" && pnpm install --frozen-lockfile
+      - run: scripts/ci/metal-toolchain.sh
+      - id: ready
+        run: echo yes=true >> "$GITHUB_OUTPUT"
+      - run: node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs
+      - run: cargo test -p ardia-ui --lib update_
+
+  sign:
+    needs: [plan, build, check]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: ardia-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: built
+          path: in
+      - name: Sign it
+        env:
+          CERTIFICATE: ${{ secrets.ARDIA_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.ARDIA_CERTIFICATE_PASSWORD }}
+          UPDATE_KEY: ${{ secrets.ARDIA_UPDATE_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD: ${{ needs.build.outputs.build }}
+          MINE: ${{ needs.plan.outputs.mine }}
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+        run: .github/my-ardia/sign.sh in/Ardia.zip out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed
+          path: out
+          compression-level: 0
+          retention-days: 3
+
+  try:
+    needs: [plan, build, sign]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed
+          path: signed
+      - env:
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          ditto -x -k signed/Ardia.zip app
+          .github/my-ardia/try.sh "$PWD/app/Ardia.app" "$BUILD"
+
+  publish:
+    needs: [plan, build, sign, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: my-ardia-${{ needs.build.outputs.build }}
+      VERSION: ${{ needs.build.outputs.version }}
+      MINE: ${{ needs.plan.outputs.mine }}
+      UPSTREAM: ${{ needs.plan.outputs.upstream }}
+      LEFT: ${{ needs.build.outputs.left }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed
+          path: signed
+      - run: |
+          gh release create "$TAG" --draft --target "$MINE" --title "My Ardia $VERSION" \
+            --notes "Personal build of [Ardia](https://github.com/ardia-browser/ardia) at $UPSTREAM merged with $MINE. Not an official release. Left out: $LEFT" \
+            signed/Ardia.zip signed/appcast.xml signed/source.json
+          gh release edit "$TAG" --draft=false --latest
+      - name: Keep the last three
+        run: |
+          gh release list --limit 100 --json tagName,createdAt --jq '[.[]|select(.tagName|startswith("my-ardia-"))]|sort_by(.createdAt)|reverse|.[3:][].tagName' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+
+  remember:
+    needs: [plan, build, check, try]
+    if: >-
+      always() &&
+      ((needs.build.result == 'failure' && needs.build.outputs.ready == 'true') ||
+      (needs.check.result == 'failure' && needs.check.outputs.ready == 'true') || needs.try.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: touch failed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: failed
+          key: failed-${{ needs.plan.outputs.mine }}-${{ needs.plan.outputs.upstream }}-${{ github.run_id }}
