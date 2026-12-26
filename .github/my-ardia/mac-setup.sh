@@ -44,7 +44,7 @@ cat > "$agent" <<PLIST
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array><string>$base/run.sh</string></array>
-<key>StartInterval</key><integer>600</integer>
+<key>StartInterval</key><integer>900</integer>
 <key>RunAtLoad</key><true/>
 <key>Nice</key><integer>10</integer>
 <key>ProcessType</key><string>Standard</string>

@@ -21,9 +21,9 @@ No AI is involved. A combination that fails is tried again straight away in the 
 last without any, so Ardia still updates. The release notes name what was left out. Every new Ardia release and
 every push starts again with all of his changes.
 
-Jake's Mac does the building: `mac-setup.sh` installs `/Users/Shared/MyArdia` and a LaunchAgent that runs `mac.sh` every 10
-minutes. It keeps about 2-3 GB (source, engine and at most 1.5 GB of finished pieces, and the last two versions so Ardia only downloads what changed), deletes everything else after each
-build, does the heavy work on the Mac's power-saving cores three pieces at a time, needs 12 GB free to start and stops below 5 GB. `/Users/Shared/MyArdia/log.txt` says what it did. It publishes to
+Jake's Mac does the building: `mac-setup.sh` installs `/Users/Shared/MyArdia` and a LaunchAgent that runs `mac.sh` every 15
+minutes. It builds once nobody has touched the Mac for 10 minutes, or after 2 hours (`touch /Users/Shared/MyArdia/now` skips the wait). It keeps about 2-3 GB (source, engine and at most 1.5 GB of finished pieces, and the last two versions so Ardia only downloads what changed), deletes everything else after each
+build, does the heavy work on the Mac's power-saving cores one piece at a time, needs 12 GB free to start and stops below 5 GB. `/Users/Shared/MyArdia/log.txt` says what it did. It publishes to
 the same releases, so GitHub's own build only steps in when a change is 3 hours old and still not out.
 That folder is outside his home folder so his user name never ends up in the published app; `mac.sh` refuses to publish
 a build that contains it. The app itself is built exactly as GitHub builds it, which needs Xcode's Metal toolchain.
