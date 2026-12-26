@@ -97,6 +97,7 @@ mod new_tab_bar_swipes;
 mod new_tab_keeps_pins;
 mod new_tab_toolbar_menus;
 mod ntp_placement;
+mod ntp_update_button;
 mod omnibox_groups;
 mod omnibox_hooks;
 mod onboarding_keys;

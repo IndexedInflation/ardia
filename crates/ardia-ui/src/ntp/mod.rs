@@ -2,6 +2,7 @@ pub mod extras;
 pub mod motion;
 pub mod personalize;
 pub mod power_up;
+pub mod update_corner;
 
 use crate::primitives::tokens::typography::TextRole;
 use std::sync::{Arc, OnceLock};
@@ -503,6 +504,7 @@ fn stock_new_tab_page(
             )
         })
         .child(crate::omnibox::view::hero_bar(c, local, hero.is_some()))
+        .children(update_corner::update_corner(c))
         .child(extras::NtpExtrasLayer::new(
             c,
             page,
