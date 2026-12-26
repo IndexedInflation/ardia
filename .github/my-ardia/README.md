@@ -29,5 +29,5 @@ the same releases, so GitHub's own build only steps in when a change is 3 hours 
 That folder is outside his home folder so his user name never ends up in the published app; `mac.sh` refuses to publish
 a build that contains it. The app itself is built exactly as GitHub builds it, which needs Xcode's Metal toolchain.
 
-Every release holds the whole app and, for each of the last two versions, a `.delta` with only what changed. Ardia downloads
+Every release holds the whole app and, for each of the last two versions and the one installed on this Mac, a `.delta` with only what changed. Ardia downloads
 the `.delta` for the version it's on, and the whole app when there isn't one or it doesn't fit.
