@@ -47,7 +47,8 @@ cat > "$agent" <<PLIST
 <key>StartInterval</key><integer>600</integer>
 <key>RunAtLoad</key><true/>
 <key>Nice</key><integer>10</integer>
-<key>ProcessType</key><string>Interactive</string>
+<key>ProcessType</key><string>Standard</string>
+<key>LowPriorityIO</key><true/>
 <key>StandardOutPath</key><string>$base/log.txt</string>
 <key>StandardErrorPath</key><string>$base/log.txt</string>
 </dict></plist>

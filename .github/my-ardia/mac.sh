@@ -9,9 +9,10 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export RUSTC_WRAPPER="$base/bin/sccache" SCCACHE_DIR="$base/kept" SCCACHE_CACHE_SIZE="${KEPT_SIZE:-1500M}" SCCACHE_IDLE_TIMEOUT=0
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 export CFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build" CXXFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build"
-export CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
+export CARGO_BUILD_JOBS="${JOBS:-3}" CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
 export GITHUB_OUTPUT="$work/output"
 
+quietly() { taskpolicy -b "$@"; }
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 free() { df -g "$base" | awk 'NR == 2 { print $4 }'; }
 told() { sed -n "s/^$1=//p" "$GITHUB_OUTPUT" | tail -1; }
@@ -55,13 +56,17 @@ check() {
   local test
   for test in "$here"/test_*.py; do python3 "$test" || return 1; done
   node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs || return 1
-  CARGO_TARGET_DIR="$work/test" CARGO_PROFILE_DEV_DEBUG=0 cargo test -p ardia-ui --lib -- update_ whats_new || return 1
+  export CARGO_TARGET_DIR="$work/test" CARGO_PROFILE_DEV_DEBUG=0
+  quietly cargo test -p ardia-ui --lib --no-run && cargo test -p ardia-ui --lib -- update_ whats_new
+  local passed=$?
+  unset CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG
+  [ "$passed" = 0 ] || return 1
   rm -rf "$work/test"
 }
 
 build() {
   scripts/ci/metal-toolchain.sh || return 1
-  CI=true CARGO_TARGET_DIR="$work/app" scripts/build-gpui-macos.sh --release --arch arm64 --out "$work/built" || return 1
+  CI=true CARGO_TARGET_DIR="$work/app" quietly scripts/build-gpui-macos.sh --release --arch arm64 --out "$work/built" || return 1
   rm -rf "$work/app"
   if grep -rqF -e "$HOME" -e "$(id -un)" "$work/built/Ardia.app"; then
     say "stopped: this Mac's user name is inside the app, so it isn't published"
@@ -89,7 +94,7 @@ deliver() {
   gh release download --pattern changes.json --output "$work/earlier.json" 2>/dev/null
   python3 "$here/notes.py" "$work/earlier.json" "$work/changes.json" || return 1
   CERTIFICATE="$(secret p12)" CERTIFICATE_PASSWORD="$(secret password)" UPDATE_KEY="$(secret ed)" \
-    EARLIER="$earlier" "$here/sign.sh" "$work/Ardia.zip" "$work/signed" "$work/changes.json" || return 1
+    EARLIER="$earlier" quietly "$here/sign.sh" "$work/Ardia.zip" "$work/signed" "$work/changes.json" || return 1
   rm -f "$work/Ardia.zip"
   ditto -x -k "$work/signed/Ardia.zip" "$work/try" || return 1
   "$here/try.sh" "$work/try/Ardia.app" "$BUILD" || return 2
