@@ -13,6 +13,7 @@ tar -xJf "$work/sparkle.tar.xz" -C "$work/sparkle"
 rm -rf "$app/Contents/Frameworks/Sparkle.framework"
 ditto "$work/sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$work/sparkle/bin/sign_update" "${SIGN_UPDATE_OUT:-$work/sign_update}"
+cp "$work/sparkle/bin/BinaryDelta" "$(dirname "${SIGN_UPDATE_OUT:-$work/sign_update}")/BinaryDelta"
 
 plist="$app/Contents/Info.plist"
 put() { plutil -replace "$1" "-$2" "$3" "$plist"; }

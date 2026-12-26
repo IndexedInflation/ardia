@@ -2,7 +2,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
-src="$base/src" work="$base/work" failed="$base/failed"
+src="$base/src" earlier="$base/earlier" work="$base/work" failed="$base/failed"
 START_FREE=12 STOP_FREE=5
 export GH_REPO=IndexedInflation/ardia
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -71,18 +71,32 @@ build() {
   ditto -c -k --keepParent "$work/built/Ardia.app" "$work/Ardia.zip" && rm -rf "$work/built"
 }
 
+keep_earlier() {
+  local latest
+  mkdir -p "$earlier"
+  rm -f "$earlier"/*.part
+  latest="$(gh release view --json tagName -q .tagName 2>/dev/null)" || return 0
+  latest="${latest#my-ardia-}"
+  [ -s "$earlier/$latest.zip" ] && return 0
+  gh release download "my-ardia-$latest" --pattern Ardia.zip --output "$earlier/$latest.part" 2>/dev/null &&
+    mv "$earlier/$latest.part" "$earlier/$latest.zip"
+}
+
 secret() { security find-generic-password -s "My Ardia signing $1" -w; }
 
 deliver() {
+  keep_earlier
   gh release download --pattern changes.json --output "$work/earlier.json" 2>/dev/null
   python3 "$here/notes.py" "$work/earlier.json" "$work/changes.json" || return 1
   CERTIFICATE="$(secret p12)" CERTIFICATE_PASSWORD="$(secret password)" UPDATE_KEY="$(secret ed)" \
-    "$here/sign.sh" "$work/Ardia.zip" "$work/signed" "$work/changes.json" || return 1
+    EARLIER="$earlier" "$here/sign.sh" "$work/Ardia.zip" "$work/signed" "$work/changes.json" || return 1
   rm -f "$work/Ardia.zip"
   ditto -x -k "$work/signed/Ardia.zip" "$work/try" || return 1
   "$here/try.sh" "$work/try/Ardia.app" "$BUILD" || return 2
   rm -rf "$work/try"
-  "$here/publish.sh" "$work/signed"
+  "$here/publish.sh" "$work/signed" || return 1
+  mv "$work/signed/Ardia.zip" "$earlier/$BUILD.zip"
+  ls -t "$earlier"/*.zip | tail -n +3 | while read -r old; do rm -f "$old"; done
 }
 
 remember() {
