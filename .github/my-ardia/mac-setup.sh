@@ -29,7 +29,11 @@ export MY_ARDIA_HOME="$base"
 if [ -e "$base/lock" ] && kill -0 "$(cat "$base/lock")" 2>/dev/null; then exit 0; fi
 git -C "$base/src" fetch -q origin +my-ardia:refs/remotes/origin/my-ardia || exit 0
 rm -rf "$base/tools" && mkdir "$base/tools"
-git -C "$base/src" archive origin/my-ardia .github/my-ardia crates/ardia-app/resources/Ardia.entitlements | tar -x -C "$base/tools" || exit 0
+cd "$base/src" || exit 0
+for file in $(git ls-tree -r --name-only origin/my-ardia .github/my-ardia crates/ardia-app/resources/Ardia.entitlements); do
+  mkdir -p "$base/tools/$(dirname "$file")" && git show "origin/my-ardia:$file" > "$base/tools/$file" || exit 0
+done
+chmod +x "$base"/tools/.github/my-ardia/*.sh
 exec "$base/tools/.github/my-ardia/mac.sh"
 RUN
 chmod +x "$base/run.sh"
