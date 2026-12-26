@@ -2,7 +2,9 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
-src="$base/src" tree="$base/tree" earlier="$base/earlier" work="$base/work" failed="$base/failed"
+src="$base/src" earlier="$base/earlier" failed="$base/failed"
+unseen="$base/hidden.noindex"
+tree="$unseen/tree" work="$unseen/work" app="$unseen/app" test="$unseen/test"
 START_FREE=10 STOP_FREE=5
 APP_MOST=3500 TEST_MOST=2500
 export GH_REPO=IndexedInflation/ardia
@@ -39,10 +41,17 @@ trim() {
   [ "${size:-0}" -le "$2" ] || rm -rf "$1"
 }
 
+squash() {
+  rm -rf "$1.small"
+  if ditto --noclone --hfsCompression "$1" "$1.small"; then rm -rf "$1" && mv "$1.small" "$1"; else rm -rf "$1.small"; fi
+}
+
 tidy_pieces() {
-  rm -rf "$base/test/debug/build/ardia-ui" "$base/app/release/build/ardia-ui"
-  trim "$base/app" "$APP_MOST"
-  trim "$base/test" "$TEST_MOST"
+  rm -rf "$test/debug/build/ardia-ui" "$app/release/build/ardia-ui"
+  squash "$app"
+  squash "$test"
+  trim "$app" "$APP_MOST"
+  trim "$test" "$TEST_MOST"
 }
 
 lay_out() {
@@ -80,18 +89,18 @@ prepare() {
 }
 
 scripts_pass() {
-  local test
-  for test in "$here"/test_*.py; do python3 "$test" || return 1; done
+  local file
+  for file in "$here"/test_*.py; do python3 "$file" || return 1; done
   node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs
 }
 
 interface_passes() {
-  CARGO_TARGET_DIR="$base/test" CARGO_PROFILE_DEV_DEBUG=0 cargo test -p ardia-ui --lib -- update_ whats_new
+  CARGO_TARGET_DIR="$test" CARGO_PROFILE_DEV_DEBUG=0 cargo test -p ardia-ui --lib -- update_ whats_new
 }
 
 build() {
   scripts/ci/metal-toolchain.sh || return 1
-  CI=true CARGO_TARGET_DIR="$base/app" scripts/build-gpui-macos.sh --release --arch arm64 --out "$work/built" || return 1
+  CI=true CARGO_TARGET_DIR="$app" scripts/build-gpui-macos.sh --release --arch arm64 --out "$work/built" || return 1
   if grep -rqF -e "$HOME" -e "$(id -un)" "$work/built/Ardia.app"; then
     say "stopped: this Mac's user name is inside the app, so it isn't published"
     grep -rlF -e "$HOME" -e "$(id -un)" "$work/built/Ardia.app"
@@ -99,15 +108,13 @@ build() {
   fi
 }
 
-make() {
-  local scripts interface app bad=""
+passes() {
+  local scripts interface bad=""
   scripts_pass > "$work/scripts.txt" 2>&1 & scripts=$!
   interface_passes > "$work/interface.txt" 2>&1 & interface=$!
-  build & app=$!
   wait "$scripts" || { bad=1; cat "$work/scripts.txt"; }
   wait "$interface" || { bad=1; cat "$work/interface.txt"; }
-  wait "$app" || bad=1
-  [ -z "$bad" ]
+  [ -z "$bad" ] && say "checked after $((SECONDS - started)) s"
 }
 
 keep_earlier() {
@@ -123,12 +130,20 @@ keep_earlier() {
 
 secret() { security find-generic-password -s "My Ardia signing $1" -w; }
 
+sign() {
+  CERTIFICATE="$(secret p12)" CERTIFICATE_PASSWORD="$(secret password)" UPDATE_KEY="$(secret ed)" \
+    TRY=1 EARLIER="$earlier" "$here/sign.sh" "$work/built/Ardia.app" "$work/signed" "$work/changes.json"
+}
+
 deliver() {
+  local checks signing
   keep_earlier
   gh release download --pattern changes.json --output "$work/earlier.json" 2>/dev/null
   python3 "$here/notes.py" "$work/earlier.json" "$work/changes.json" || return 1
-  CERTIFICATE="$(secret p12)" CERTIFICATE_PASSWORD="$(secret password)" UPDATE_KEY="$(secret ed)" \
-    TRY=1 EARLIER="$earlier" "$here/sign.sh" "$work/built/Ardia.app" "$work/signed" "$work/changes.json"
+  passes & checks=$!
+  sign & signing=$!
+  wait "$checks" || { wait "$signing"; return 3; }
+  wait "$signing"
   case $? in 0) ;; 22) return 2 ;; *) return 1 ;; esac
   say "signed and tried after $((SECONDS - started)) s"
   "$here/publish.sh" "$work/signed" || return 1
@@ -149,7 +164,7 @@ while :; do
   [ "$(told build)" = true ] || exit 0
   if [ "$(free)" -lt "$START_FREE" ]; then say "waiting: a build needs $START_FREE GB free"; exit 0; fi
   if [ -z "$watcher" ]; then
-    ( while sleep 5; do [ "$(free)" -ge "$STOP_FREE" ] || { touch "$work/low"; pkill -f "$base/(app|test|tree|work)/"; }; done ) &
+    ( while sleep 5; do [ "$(free)" -ge "$STOP_FREE" ] || { touch "$work/low"; pkill -f "$unseen/"; }; done ) &
     watcher=$!
   fi
   export MINE="$(told mine)" UPSTREAM="$(told upstream)"
@@ -158,12 +173,13 @@ while :; do
   python3 "$here/plan.py" join "$MINE" "$UPSTREAM" "$(told skipped)" "$(told rule)" || { remember "joining"; continue; }
   export LEFT="$(told left)" VERSION="$(. ./version.env && echo "$ARDIA_VERSION")" BUILD="$(date -u +%Y%m%d%H%M)"
   lay_out || { say "couldn't lay out the code, trying again later"; exit 0; }
-  make || { remember "the build or its check"; continue; }
-  say "built and checked after $((SECONDS - started)) s"
+  build || { remember "the build"; continue; }
+  say "built after $((SECONDS - started)) s"
   deliver
   case $? in
     0) say "published $VERSION ($BUILD) after $((SECONDS - started)) s"; rm -f "$failed"/*; tidy_engine; tidy_pieces; exit 0 ;;
     2) remember "starting it" ;;
+    3) remember "the check" ;;
     *) say "couldn't deliver it, trying again later"; exit 0 ;;
   esac
 done
