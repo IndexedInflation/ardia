@@ -95,7 +95,11 @@ scripts_pass() {
 }
 
 interface_passes() {
-  CARGO_TARGET_DIR="$test" CARGO_PROFILE_DEV_DEBUG=0 cargo test -p ardia-ui --lib -- update_ whats_new
+  local plain="$CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"
+  export CARGO_TARGET_DIR="$test" CARGO_PROFILE_DEV_DEBUG=0
+  RUSTC_BOOTSTRAP=1 CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="$plain -Zunstable-options --jobs-frontend=8" \
+    cargo test -p ardia-ui --lib -- update_ whats_new ||
+    cargo test -p ardia-ui --lib -- update_ whats_new
 }
 
 build() {

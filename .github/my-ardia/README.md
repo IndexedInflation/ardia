@@ -24,7 +24,7 @@ every push starts again with all of his changes.
 Jake's Mac does the building: `mac-setup.sh` installs `/Users/Shared/MyArdia` and a LaunchAgent that runs `mac.sh` every 10
 minutes. It builds, then checks, signs, test-opens and packs at the same time, and puts the small update out before the whole app.
 It keeps about 2-3 GB (source, engine, the last two versions and finished pieces of Ardia, so only what changed is built),
-needs 10 GB free to start and stops below 5 GB. `/Users/Shared/MyArdia/log.txt` says what it did. It publishes to
+compiles only the checks (never the app) with Rust's experimental parallel frontend, needs 10 GB free to start and stops below 5 GB. `/Users/Shared/MyArdia/log.txt` says what it did. It publishes to
 the same releases, so GitHub's own build only steps in when a change is 3 hours old and still not out.
 That folder is outside his home folder so his user name never ends up in the published app; `mac.sh` refuses to publish
 a build that contains it. The app itself is built exactly as GitHub builds it, which needs Xcode's Metal toolchain.
