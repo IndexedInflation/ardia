@@ -8,7 +8,7 @@ UBO_VERSION="1.77.4-5"
 UBO_ASSET_ID="850907705"
 UBO_SHA256="68c7014112b227071e2c754e3fe840d6f6c224b487584227abd6e2a4aba749da"
 UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDmm0Oo0NHInSlN5t8FmUEPjJ0WVf+CiwA3ucf32OAe+1akOLtMAgHqe4jax7k/b69miKDz3gvi7lEPmP+H4XDoQ3dOSgEHyjyP4Nf7QgPPrvK2zkB+8q17T0w2bTApETDDkr45K563pxBqb7i9JmYPP+sXQEB8qDevA5BlPAYBAINFZPOO+SOPpMUguOSA/eb1mjNcfLMGwJs1Zn5ejxqT3RgceqjrN86AgpQvCVeqFtcal/LZFwIDAQAB"
-UBO_PATCH="53"
+UBO_PATCH="54"
 ubo="$vendor/ubo"
 stamp="$UBO_VERSION-$UBO_PATCH"
 py="$(command -v python3 || command -v python)"
@@ -747,6 +747,11 @@ const ardiaGhDocFeed = (h, c) => {
         const table = new Uint32Array(buf);
         µb.ardiaGhDocEpoch += 1;
         µb.ardiaGhDoc = { table, count: table.length >>> 2 };
+        Promise.resolve(io.toCache(ardiaGhDocCacheKey, {
+            magic: ardiaGhDocMagic,
+            table,
+            count: table.length >>> 2,
+        })).catch(( ) => {});
         return true;
     } catch {
         return false;
@@ -755,7 +760,7 @@ const ardiaGhDocFeed = (h, c) => {
 
 µb.ardiaGhDocExtract = function(text) {
     if ( text.startsWith('! ardia-ghdoc: prebuilt') ) {
-        µb.ardiaGhDocLoadPrebuilt().then(( ) => µb.ardiaGhDocSyncCounts()).catch(( ) => {});
+        µb.ardiaGhDocPending = µb.ardiaGhDocLoadPrebuilt().then(( ) => µb.ardiaGhDocSyncCounts()).catch(( ) => {});
         return text;
     }
     const keep = [];
@@ -978,6 +983,7 @@ const ardiaGhDocFeed = (h, c) => {
 };
 
 µb.ardiaGhDocRestore = async function() {
+    await µb.ardiaGhDocPending;
     µb.ardiaGhDocBadfilterCache.clear();
     if ( µb.availableFilterLists?.[ardiaGhDocListKey]?.off === true ) {
         µb.ardiaGhDocEpoch += 1;
@@ -1028,12 +1034,12 @@ patch("js/storage.js",
       "        }\n",
       "        if ( Object.hasOwn(µb.availableFilterLists, assetKey) ) {\n"
       "            const entry = µb.availableFilterLists[assetKey];\n"
-      "            const extraGh = assetKey === ardiaGhDocListKey && µb.ardiaGhDoc ? µb.ardiaGhDoc.count : 0;\n"
+      "            const extraGh = assetKey === 'urlhaus-1' && µb.ardiaGhDoc ? µb.ardiaGhDoc.count : 0;\n"
       "            entry.entryCount = snfe.acceptedCount + sxfe.acceptedCount -\n"
       "                acceptedCount + extraGh;\n"
       "            entry.entryUsedCount = entry.entryCount -\n"
       "                (snfe.discardedCount + sxfe.discardedCount - discardedCount);\n"
-      "            if ( assetKey === ardiaGhDocListKey ) {\n"
+      "            if ( assetKey === 'urlhaus-1' ) {\n"
       "                entry.ardiaGhCountAdded = extraGh;\n"
       "            }\n"
       "        }\n")

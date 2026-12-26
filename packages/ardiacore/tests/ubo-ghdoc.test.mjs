@@ -316,3 +316,22 @@ test("a stale bundled load cannot overwrite a newer live extraction", async () =
   );
   assert.equal(µb.ardiaGhDocTest("https://github.com/Bad/One"), "");
 });
+
+test("a restore waits for the bundled table and the bundled table replaces the saved live one", async () => {
+  const { µb: donor } = loadGhdoc(scripts.gpui);
+  donor.ardiaGhDocExtract("||github.com/Bad/One^$document");
+  const bin = donor.ardiaGhDoc.table.buffer.slice(0);
+  const stale = { magic: `ghdoc1-${uboPatchOf(scripts.gpui)}`, table: new Uint32Array([1, 2, 3, 4]), count: 1 };
+  let arrive;
+  const { µb, written } = loadGhdoc(scripts.gpui, {
+    cached: { "compiled/ardia-ghdoc-urlhaus-1": stale },
+    fetchImpl: () => new Promise((resolve) => { arrive = resolve; }),
+  });
+  µb.ardiaGhDocExtract("! ardia-ghdoc: prebuilt\n");
+  const restored = µb.ardiaGhDocRestore();
+  await new Promise((resolve) => setImmediate(resolve));
+  arrive({ ok: true, arrayBuffer: async () => bin });
+  await restored;
+  assert.equal(µb.ardiaGhDocTest("https://github.com/Bad/One"), "||github.com/bad/one^$document");
+  assert.equal(written.at(-1).value.table.join(), new Uint32Array(bin).join());
+});
