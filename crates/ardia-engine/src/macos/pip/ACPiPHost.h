@@ -31,6 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)leftAppInPictureInPicture;
 - (void)emit:(NSString *)name payload:(nullable NSDictionary *)payload;
 - (void)exitPictureInPicture;
+- (void)checkPageLeftAfterClose;
 - (void)seekPictureInPictureBy:(double)seconds;
 - (void)noteMediaFrame:(NSString *)frame main:(BOOL)main;
 - (void)setHostShown:(BOOL)shown;

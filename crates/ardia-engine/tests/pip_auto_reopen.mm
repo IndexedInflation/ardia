@@ -485,6 +485,44 @@ static void RequestInSightThenEntryAfterTabSwitch(NSString *kind, BOOL autoOn) {
   TakeCalls();
 }
 
+static void Settle() { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]]; }
+
+static void ThePageIsCheckedOnceAfterItsVideoPipCloses() {
+  NSWindow *browser = Window(NSWindow.class, NSMakeRect(0, 0, 800, 600));
+  gMeetWindow = browser;
+  ArdiaCoreTab *tab = MeetTabIn(browser);
+  ACPiPSource *source = [ACPiPSource forTab:tab];
+  UserIn(YES, browser, YES);
+  ardia_pip::NoteHostShown(tab, YES);
+  Settle();
+  TakeCalls();
+
+  [source setInPictureInPicture:YES];
+  ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @NO, @"kind" : @"video", @"closedBy" : @"app"});
+  Settle();
+  Expect([TakeCalls() isEqual:@[ @"media" ]], "a shown page is checked once after its video PiP closes");
+  Settle();
+  Expect(!TakeCalls().count, "and never again until another one closes");
+
+  [source setInPictureInPicture:YES];
+  ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @NO, @"kind" : @"video", @"closedBy" : @"app"});
+  [source setInPictureInPicture:YES];
+  Settle();
+  Expect(!TakeCalls().count, "a video back in PiP by then is left alone");
+
+  ardia_pip::TabChangedPictureInPicture(tab, @{@"active" : @NO, @"kind" : @"video", @"closedBy" : @"app"});
+  ardia_pip::NoteHostShown(tab, NO);
+  Settle();
+  Expect(![TakeCalls() containsObject:@"media"], "a hidden page isn't checked");
+  ardia_pip::NoteHostShown(tab, YES);
+  Settle();
+  Expect([TakeCalls() containsObject:@"media"], "it is checked once the user comes back to it");
+
+  ardia_pip::NoteHostShown(tab, NO);
+  [gShownWindows removeObject:browser];
+  TakeCalls();
+}
+
 int main() {
   @autoreleasepool {
     gEmitted = [NSMutableArray array];
@@ -516,6 +554,7 @@ int main() {
       RequestInSightThenEntryAfterTabSwitch(kind, NO);
     }
     VideoControlsDuringHide();
+    ThePageIsCheckedOnceAfterItsVideoPipCloses();
     printf("%d failed\n", gFailures);
     return gFailures ? 1 : 0;
   }
