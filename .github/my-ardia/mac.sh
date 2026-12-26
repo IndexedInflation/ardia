@@ -4,30 +4,17 @@ here="$(cd "$(dirname "$0")" && pwd)"
 base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
 src="$base/src" earlier="$base/earlier" work="$base/work" failed="$base/failed"
 START_FREE=12 STOP_FREE=5
-AWAY=600 LONGEST_WAIT=7200
 export GH_REPO=IndexedInflation/ardia
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export RUSTC_WRAPPER="$base/bin/sccache" SCCACHE_DIR="$base/kept" SCCACHE_CACHE_SIZE="${KEPT_SIZE:-1500M}" SCCACHE_IDLE_TIMEOUT=0
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 export CFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build" CXXFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build"
-export CARGO_BUILD_JOBS="${JOBS:-1}" CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
+export CARGO_BUILD_JOBS="${JOBS:-3}" CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
 export GITHUB_OUTPUT="$work/output"
 
-quietly() { taskpolicy -b "$@"; }
+quietly() { taskpolicy -c utility "$@"; }
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 free() { df -g "$base" | awk 'NR == 2 { print $4 }'; }
-idle() { ioreg -c IOHIDSystem -r -d 1 | awk '/"HIDIdleTime"/ { print int($NF / 1000000000); exit }'; }
-in_use() {
-  local what="$1" seen since away
-  if [ -e "$base/now" ]; then rm -f "$base/now"; return 1; fi
-  read -r seen since 2>/dev/null < "$base/waiting"
-  if [ "${seen:-}" != "$what" ]; then
-    since="$(date +%s)"
-    echo "$what $since" > "$base/waiting"
-  fi
-  away="$(idle)"
-  [ "${away:-$AWAY}" -lt "$AWAY" ] && [ $(($(date +%s) - since)) -lt "$LONGEST_WAIT" ]
-}
 told() { sed -n "s/^$1=//p" "$GITHUB_OUTPUT" | tail -1; }
 
 lock="$base/lock"
@@ -68,7 +55,7 @@ prepare() {
 check() {
   local test
   for test in "$here"/test_*.py; do python3 "$test" || return 1; done
-  node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs || return 1
+  quietly node --no-warnings --test --test-concurrency=2 crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs || return 1
   export CARGO_TARGET_DIR="$work/test" CARGO_PROFILE_DEV_DEBUG=0
   quietly cargo test -p ardia-ui --lib --no-run && cargo test -p ardia-ui --lib -- update_ whats_new
   local passed=$?
@@ -125,10 +112,10 @@ remember() {
 }
 
 while :; do
+  "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1
   fresh
   prepare || { say "couldn't check for updates, trying again later"; exit 0; }
   [ "$(told build)" = true ] || exit 0
-  if [ -z "$watcher" ] && in_use "$(told mine)-$(told upstream)"; then exit 0; fi
   if [ "$(free)" -lt "$START_FREE" ]; then say "waiting: a build needs $START_FREE GB free"; exit 0; fi
   if [ -z "$watcher" ]; then
     ( while sleep 5; do [ "$(free)" -ge "$STOP_FREE" ] || { touch "$work/low"; pkill -P $$; pkill -f "$work/"; }; done ) &
