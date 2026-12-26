@@ -2,7 +2,7 @@
 
 This branch is Jake's own Ardia: Ardia's source plus his changes. Every push here, and every new Ardia
 release including nightlies, is built, tested, signed, started once and published as this fork's latest
-release. His installed app checks that release every hour, downloads it by itself and shows the round update
+release. His installed app checks that release every 10 minutes, downloads it by itself and shows the round update
 button on the new tab page.
 
 - Put new changes on `my-ardia`. Nothing else needs doing.
@@ -19,7 +19,7 @@ No AI is involved. A combination that fails is tried again straight away in the 
 last without any, so Ardia still updates. The release notes name what was left out. Every new Ardia release and
 every push starts again with all of his changes.
 
-Jake's Mac does the building: `mac-setup.sh` installs `/Users/Shared/MyArdia` and a LaunchAgent that runs `mac.sh` every 30
+Jake's Mac does the building: `mac-setup.sh` installs `/Users/Shared/MyArdia` and a LaunchAgent that runs `mac.sh` every 10
 minutes. It keeps about 2-3 GB (source, engine and at most 1.5 GB of finished pieces), deletes everything else after each
 build, needs 12 GB free to start and stops below 5 GB. `/Users/Shared/MyArdia/log.txt` says what it did. It publishes to
 the same releases, so GitHub's own build only steps in when a change is 3 hours old and still not out.

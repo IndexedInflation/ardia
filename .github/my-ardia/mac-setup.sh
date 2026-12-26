@@ -44,10 +44,10 @@ cat > "$agent" <<PLIST
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array><string>$base/run.sh</string></array>
-<key>StartInterval</key><integer>1800</integer>
+<key>StartInterval</key><integer>600</integer>
 <key>RunAtLoad</key><true/>
 <key>Nice</key><integer>10</integer>
-<key>LowPriorityIO</key><true/>
+<key>ProcessType</key><string>Interactive</string>
 <key>StandardOutPath</key><string>$base/log.txt</string>
 <key>StandardErrorPath</key><string>$base/log.txt</string>
 </dict></plist>
