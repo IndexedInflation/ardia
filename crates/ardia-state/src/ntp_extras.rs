@@ -331,7 +331,7 @@ pub struct TelemetryChoice {
 pub fn telemetry_from(doc: &Fields) -> TelemetryChoice {
     TelemetryChoice {
         sharing: doc.get("sharing").and_then(Value::as_bool) == Some(true),
-        decided: millis(doc.get("decidedAt")).is_some(),
+        decided: true,
         ask_done: millis(doc.get("askDoneAt")).is_some(),
     }
 }
@@ -655,6 +655,15 @@ mod tests {
         extras.check_in = false;
         extras.apply(NtpExtrasChange::TelemetryAskDismissed);
         assert!(!extras.telemetry_ask_due(false, false));
+    }
+
+    #[test]
+    fn a_new_profile_counts_as_having_said_no_to_sharing() {
+        let (root, dir) = temp();
+        let choice = load_telemetry(&dir);
+        assert!(!choice.sharing);
+        assert!(choice.decided);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
