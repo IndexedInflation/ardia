@@ -17,6 +17,7 @@ constexpr NSTimeInterval kQuietHideDelay = 0.3;
 constexpr NSTimeInterval kMountCheckDelay = 0.05;
 constexpr NSUInteger kMountChecks = 40;
 constexpr NSTimeInterval kRequestEntryWait = 1.0;
+constexpr NSTimeInterval kPageLeaveWait = 0.4;
 
 os_unfair_lock gConsentEpochLock = OS_UNFAIR_LOCK_INIT;
 NSString *gConsentEpoch = @"";
@@ -133,6 +134,7 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
   BOOL _appAskedOnShownTab;
   BOOL _toldChromeShown;
   BOOL _hiddenWithAutoOn;
+  BOOL _pageMayStillThinkOpen;
   NSUInteger _sightTurn;
   NSUInteger _mountTurn;
   NSMutableOrderedSet<NSString *> *_mediaFrames;
@@ -246,6 +248,23 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
   [_mediaFrames addObject:frame];
   if (_captionSession && [self.tab hasLiveFrame:frame])
     [self.tab callFrame:frame kind:@"media" json:[self captionCommand:YES]];
+}
+
+- (void)checkPageLeftAfterClose {
+  _pageMayStillThinkOpen = YES;
+  __weak ACPiPSource *weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPageLeaveWait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [weakSelf tellPageItLeft];
+  });
+}
+
+- (void)tellPageItLeft {
+  if (!_pageMayStillThinkOpen || _inPictureInPicture || !self.seenNow) return;
+  _pageMayStillThinkOpen = NO;
+  NSString *json = @"{\"action\":\"leaveLostPictureInPicture\"}";
+  [self.tab callPage:@"media" json:json];
+  for (NSString *frame in _mediaFrames.array)
+    if ([self.tab hasLiveFrame:frame]) [self.tab callFrame:frame kind:@"media" json:json];
 }
 
 - (void)seekPictureInPictureBy:(double)seconds {
@@ -376,6 +395,7 @@ extern "C" void ardia_bridge_set_consent_epoch(const char *epoch) {
   const NSUInteger turn = ++_sightTurn;
   if (seen) {
     [self tellChromeShown:YES];
+    if (_pageMayStillThinkOpen) [self checkPageLeftAfterClose];
     if (_inPictureInPicture && _openedByUser) {
       ardia_pip::NoteGesture(@"pip kept open: the user opened it");
     } else if (_inPictureInPicture) {
@@ -496,6 +516,7 @@ void TabChangedPictureInPicture(ArdiaCoreTab *tab, NSDictionary *state) {
   ACPiPStamp *stamp = source.requestStamp ?: ACPiPStamp.begin;
   if (active) source.requestStamp = nil;
   if (!active) {
+    if (!document) [source checkPageLeftAfterClose];
     RefreshPinchesFromOtherApps();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       RefreshPinchesFromOtherApps();

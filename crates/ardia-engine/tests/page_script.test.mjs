@@ -3725,3 +3725,65 @@ test("iCloud Passwords popover transition guard survives hostile page prototype 
   assert.equal(host._inlineStyle.getPropertyValue("animation"), "none");
   assert.equal(host._inlineStyle.getPropertyPriority("animation"), "important");
 });
+
+function lostPictureInPicture({ exits }) {
+  const env = loadPageScript({ overrides: { setTimeout } });
+  const log = [];
+  const video = { name: "video", videoWidth: 1920, videoHeight: 1080 };
+  let live = exits;
+  env.document.pictureInPictureElement = video;
+  env.document.exitPictureInPicture = () => {
+    log.push(`exit ${env.document.pictureInPictureElement.name}`);
+    if (!live) return new Promise(() => {});
+    env.document.pictureInPictureElement = null;
+    return Promise.resolve();
+  };
+  env.document.createElement = (tag) => {
+    if (tag === "canvas") {
+      return {
+        getContext: () => ({ fillRect() {} }),
+        captureStream() {
+          log.push(`canvas ${this.width}x${this.height}`);
+          return { getTracks: () => [{ stop: () => log.push("stopped") }] };
+        },
+      };
+    }
+    const stand = {
+      name: "stand",
+      addEventListener: (type, fn) => queueMicrotask(fn),
+      requestPictureInPicture: async () => {
+        log.push("stand enters");
+        live = true;
+        env.document.pictureInPictureElement = stand;
+      },
+    };
+    return stand;
+  };
+  const leave = () => env.receive("media", JSON.stringify({ action: "leaveLostPictureInPicture" }));
+  return { env, log, leave };
+}
+
+test("a page with no video in PiP is left alone when its window closes", async () => {
+  const { env, log, leave } = lostPictureInPicture({ exits: true });
+  env.document.pictureInPictureElement = null;
+  leave();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(log, []);
+});
+
+test("a page whose PiP still answers leaves with a plain exit", async () => {
+  const { env, log, leave } = lostPictureInPicture({ exits: true });
+  leave();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(log, ["exit video"]);
+  assert.equal(env.document.pictureInPictureElement, null);
+});
+
+test("a page whose PiP session is gone gets its video back, once however often it is asked", async () => {
+  const { env, log, leave } = lostPictureInPicture({ exits: false });
+  leave();
+  leave();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.deepEqual(log, ["exit video", "canvas 320x180", "stand enters", "exit stand", "stopped"]);
+  assert.equal(env.document.pictureInPictureElement, null);
+});

@@ -765,7 +765,42 @@
     document.addEventListener("enterpictureinpicture", attach, true);
     attach();
   };
+  const inTime = (promise, ms) => Promise.race([promise, new Promise((_, reject) => scheduleLater(() => reject(new Error("timeout")), ms))]);
+  let leavingPictureInPicture = false;
+  const leaveLostPictureInPicture = async () => {
+    const stuck = document.pictureInPictureElement;
+    if (!stuck || leavingPictureInPicture) return;
+    leavingPictureInPicture = true;
+    let stream;
+    try {
+      await inTime(document.exitPictureInPicture(), 1000).catch(() => {});
+      if (document.pictureInPictureElement !== stuck) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = Math.round((320 * (stuck.videoHeight || 9)) / (stuck.videoWidth || 16)) || 180;
+      const paint = canvas.getContext("2d");
+      paint.fillRect(0, 0, canvas.width, canvas.height);
+      const stand = document.createElement("video");
+      stand.muted = true;
+      const loaded = new Promise((resolve) => stand.addEventListener("loadedmetadata", resolve, { once: true }));
+      stream = canvas.captureStream();
+      stand.srcObject = stream;
+      paint.fillRect(0, 0, canvas.width, canvas.height);
+      await inTime(loaded, 3000);
+      if (document.pictureInPictureElement !== stuck) return;
+      await stand.requestPictureInPicture();
+      if (document.pictureInPictureElement === stand) await inTime(document.exitPictureInPicture(), 1000);
+    } catch (e) {
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      leavingPictureInPicture = false;
+    }
+  };
   handlers.media = ({ action: asked, seconds, session: captionSession }) => {
+    if (asked === "leaveLostPictureInPicture") {
+      leaveLostPictureInPicture();
+      return;
+    }
     if (asked === "watchPictureInPictureCaptions") return watchPictureInPictureCaptions(captionSession);
     if (asked === "stopPictureInPictureCaptions") {
       if (captionWatch?.session === captionSession) captionWatch?.stop();
