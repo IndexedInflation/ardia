@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 350
     steps:
       - name: Get the code
@@ -23,7 +23,7 @@ jobs:
           pnpm install
 
       - name: Build the app
-        run: scripts/build-gpui-macos.sh --release --out build
+        run: scripts/build-gpui-macos.sh --release --arch arm64 --out build
 
       - name: Zip the app
         run: ditto -c -k --keepParent build/Ardia.app Ardia.zip
