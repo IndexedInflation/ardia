@@ -3,6 +3,7 @@ import json, os, pathlib, re, subprocess, sys, tempfile, time
 UPSTREAM = "https://github.com/ardia-browser/ardia.git"
 SINGLE_TRIES = 6
 RESUMES = 12
+ONCE_A = 20 * 3600
 MARK = 60
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d+))?")
 
@@ -140,6 +141,10 @@ def changed(mine, upstream, published):
     return published is None or (published["mine"], published["upstream"]) != (mine, upstream)
 
 
+def rests(mine, published, published_at, now):
+    return bool(published and published_at) and published["mine"] == mine and now - published_at < ONCE_A
+
+
 def main():
     published = None
     if os.path.exists("source.json"):
@@ -156,6 +161,9 @@ def main():
     mine = git(".", "rev-parse", "HEAD").stdout.strip()
     upstream, files = choose(".", mine, latest, published and published["upstream"])
     build = changed(mine, upstream, published) or os.environ.get("FORCE") == "true"
+    if build and os.environ.get("FORCE") != "true" and rests(mine, published, published and int(published.get("at") or 0), time.time()):
+        print("Ardia has something newer, but only one of its updates goes out a day")
+        build = False
     hours = float(os.environ.get("WAIT_HOURS") or 0)
     if build and hours and os.environ.get("FORCE") != "true" and waits(when(tag, mine), time.time(), hours):
         print("::notice::Jake's Mac builds this first; GitHub steps in if it hasn't")

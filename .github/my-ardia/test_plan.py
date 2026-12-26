@@ -181,6 +181,19 @@ class Resuming(unittest.TestCase):
         self.assertFalse(plan.stalled({**self.run_, "run_attempt": plan.RESUMES + 1}, self.jobs(), "m", None))
 
 
+class OnceADay(unittest.TestCase):
+    out = {"mine": "m", "upstream": "u"}
+
+    def test_ardias_updates_wait_a_day_but_his_own_changes_do_not(self):
+        self.assertTrue(plan.rests("m", self.out, 1000, 1000 + 3600))
+        self.assertFalse(plan.rests("m", self.out, 1000, 1000 + plan.ONCE_A))
+        self.assertFalse(plan.rests("new", self.out, 1000, 1000 + 3600))
+
+    def test_nothing_out_yet_or_an_unknown_time_never_waits(self):
+        self.assertFalse(plan.rests("m", None, None, 5))
+        self.assertFalse(plan.rests("m", self.out, 0, 5))
+
+
 class TakingTurns(unittest.TestCase):
     def test_github_waits_for_the_mac_after_the_newest_change(self):
         self.assertTrue(plan.waits([0, 7200], 7200 + 3600, 3))

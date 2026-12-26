@@ -34,5 +34,5 @@ signature="$(sed -E 's/.*edSignature="([^"]+)".*/\1/' <<<"$signed")"
 "$work/sign_update" --verify --ed-key-file "$work/update.key" "$out/Ardia.zip" "$signature"
 python3 "$here/appcast.py" "$VERSION" "$BUILD" \
   "https://github.com/IndexedInflation/ardia/releases/download/my-ardia-$BUILD/Ardia.zip" "$changes" <<<"$signed" > "$out/appcast.xml"
-printf '{"mine":"%s","upstream":"%s","version":"%s","build":"%s"}\n' "$MINE" "$UPSTREAM" "$VERSION" "$BUILD" > "$out/source.json"
+printf '{"mine":"%s","upstream":"%s","version":"%s","build":"%s","at":%s}\n' "$MINE" "$UPSTREAM" "$VERSION" "$BUILD" "$(date +%s)" > "$out/source.json"
 cp "$changes" "$out/changes.json"

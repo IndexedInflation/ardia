@@ -131,13 +131,13 @@ def main(earlier, out):
     try:
         upstream, mine = os.environ["UPSTREAM"], os.environ["MINE"]
         url = f"https://github.com/{ARDIA}.git"
-        git(".", "fetch", "-q", "--no-tags", url, upstream)
+        git(".", "fetch", "-q", "--no-tags", url, upstream, "+refs/heads/main:refs/upstream/main")
         listed = git(".", "ls-remote", "--tags", "--refs", url).stdout.split()
         tags = [name.removeprefix("refs/tags/") for name in listed[1::2]]
         now = os.environ.get("TAG") or newest(tags)
         last = before and before.get("tag")
         new = between(tags, last, now)
-        log = git(".", "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{upstream}..{mine}", "--", ".", ":!.github").stdout
+        log = git(".", "log", "--no-merges", "--format=%s%x1f%b%x1e", mine, "--not", upstream, "refs/upstream/main", "--", ".", ":!.github").stdout
         after = add(
             before,
             build=os.environ["BUILD"],

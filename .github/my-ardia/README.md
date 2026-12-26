@@ -2,9 +2,11 @@
 
 This branch is Jake's own Ardia: Ardia's source plus his changes. Every push here, and every new Ardia
 release including nightlies, is built, tested, signed, started once and published as this fork's latest
-release. His installed app checks that release every 10 minutes, downloads it by itself and shows the round update
+release. His installed app checks that release every hour, downloads it by itself and shows the round update
 button on the new tab page.
 
+- Ardia releases about twice a day; at most one of those goes out every 20 hours, with everything rolled together. A
+  push to this branch goes out straight away.
 - Put new changes on `my-ardia`. Nothing else needs doing.
 - `plan.py` picks the newest Ardia release and merges it, keeping both sides. Where both added lines in one
   place, both stay. Where both rewrote the very same lines, his lines stay and the rest of Ardia's update comes
