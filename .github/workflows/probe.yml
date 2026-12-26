@@ -1,0 +1,15 @@
+name: Probe machines
+on:
+  push:
+    branches: [probe-machines]
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-latest, macos-26, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 5
+    steps:
+      - run: sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; sw_vers -productVersion; xcodebuild -version; time openssl speed -seconds 2 -multi "$(sysctl -n hw.ncpu)" sha256 2>&1 | tail -2
