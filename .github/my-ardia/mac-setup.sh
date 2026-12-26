@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-base="${MY_ARDIA_HOME:-$HOME/Library/MyArdia}"
+base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
 label=local.my-ardia.builder
 agent="$HOME/Library/LaunchAgents/$label.plist"
 sccache=0.23.0
 mkdir -p "$base/bin" "$HOME/Library/LaunchAgents"
+chmod 700 "$base"
 if [ ! -d "$base/src/.git" ]; then
   git clone -q --filter=blob:none --no-checkout --single-branch --branch my-ardia https://github.com/IndexedInflation/ardia.git "$base/src"
   git -C "$base/src" sparse-checkout set --no-cone '/*' '!/apps/site/' '!/apps/videos/' '!/apps/iphone/' '!/apps/android/'

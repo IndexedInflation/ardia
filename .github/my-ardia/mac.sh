@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-base="${MY_ARDIA_HOME:-$HOME/Library/MyArdia}"
+base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
 src="$base/src" work="$base/work" failed="$base/failed"
 START_FREE=12 STOP_FREE=5
 export GH_REPO=IndexedInflation/ardia
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export RUSTC_WRAPPER="$base/bin/sccache" SCCACHE_DIR="$base/kept" SCCACHE_CACHE_SIZE="${KEPT_SIZE:-1500M}" SCCACHE_IDLE_TIMEOUT=0
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+export CFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build" CXXFLAGS_aarch64_apple_darwin="-ffile-prefix-map=$HOME=/build"
 export CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
 export GITHUB_OUTPUT="$work/output"
 
@@ -58,8 +60,14 @@ check() {
 }
 
 build() {
-  CI=true CARGO_TARGET_DIR="$work/app" scripts/build-gpui-macos.sh --release --arch arm64 --runtime-shaders --out "$work/built" || return 1
+  scripts/ci/metal-toolchain.sh || return 1
+  CI=true CARGO_TARGET_DIR="$work/app" scripts/build-gpui-macos.sh --release --arch arm64 --out "$work/built" || return 1
   rm -rf "$work/app"
+  if grep -rqF -e "$HOME" -e "$(id -un)" "$work/built/Ardia.app"; then
+    say "stopped: this Mac's user name is inside the app, so it isn't published"
+    grep -rlF -e "$HOME" -e "$(id -un)" "$work/built/Ardia.app"
+    exit 1
+  fi
   ditto -c -k --keepParent "$work/built/Ardia.app" "$work/Ardia.zip" && rm -rf "$work/built"
 }
 
