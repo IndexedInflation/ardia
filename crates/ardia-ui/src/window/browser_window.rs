@@ -6672,6 +6672,10 @@ impl BrowserWindowView {
                 crate::onboarding::tour::overlay(&chrome, &self.emit, window, cx),
                 |this, tour| this.child(deferred(tour).with_priority(MODAL_PRIORITY)),
             )
+            .when_some(
+                crate::whats_new::overlay(&chrome, window, cx),
+                |this, news| this.child(deferred(news).with_priority(MODAL_PRIORITY)),
+            )
             .when(self.confirm_close.is_some(), |this| {
                 this.child(
                     deferred(close_with_downloads(&chrome, page, active_downloads.max(1)))

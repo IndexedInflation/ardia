@@ -1136,6 +1136,16 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
         None
     }
 
+    fn update_notes(&self) -> Option<Arc<crate::whats_new::Notes>> {
+        None
+    }
+
+    fn whats_new(&self) -> Option<Arc<crate::whats_new::Notes>> {
+        None
+    }
+
+    fn whats_new_seen(&self) {}
+
     fn plugin_detail(&self, name: &str) -> Option<PluginDetail> {
         let _ = name;
         None

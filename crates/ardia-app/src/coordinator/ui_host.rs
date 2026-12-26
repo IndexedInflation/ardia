@@ -1464,6 +1464,18 @@ impl UiHost for AppCoordinator {
         crate::updater::pending_update()
     }
 
+    fn update_notes(&self) -> Option<Arc<ardia_ui::whats_new::Notes>> {
+        crate::updater::waiting_changes()
+    }
+
+    fn whats_new(&self) -> Option<Arc<ardia_ui::whats_new::Notes>> {
+        crate::updater::changes_after_update()
+    }
+
+    fn whats_new_seen(&self) {
+        crate::updater::changes_seen();
+    }
+
     fn plugin_detail(&self, name: &str) -> Option<ardia_ui::host::PluginDetail> {
         let v3 = self.plugins_v3();
         let mut detail = plugin_route(v3.as_ref()).detail(name)?;

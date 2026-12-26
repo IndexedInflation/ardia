@@ -326,6 +326,8 @@ pub struct SuggestionAsk {
 #[derive(Clone, Default)]
 pub struct Staged {
     pub video_tour: bool,
+    pub update_notes: Option<Arc<crate::whats_new::Notes>>,
+    pub whats_new: Option<Arc<crate::whats_new::Notes>>,
     pub ntp_extras: Option<ardia_state::ntp_extras::NtpExtras>,
     pub navigation: HashMap<TabId, Vec<crate::window::page_overlays::NavigationStep>>,
     pub program_control: Option<crate::window::page_overlays::ProgramControl>,
@@ -1534,6 +1536,18 @@ impl UiHost for MockUiHost {
 
     fn pending_update(&self) -> Option<crate::host::PendingUpdate> {
         self.recorded.lock().pending_update.clone()
+    }
+
+    fn update_notes(&self) -> Option<Arc<crate::whats_new::Notes>> {
+        self.recorded.lock().staged.update_notes.clone()
+    }
+
+    fn whats_new(&self) -> Option<Arc<crate::whats_new::Notes>> {
+        self.recorded.lock().staged.whats_new.clone()
+    }
+
+    fn whats_new_seen(&self) {
+        self.recorded.lock().staged.whats_new = None;
     }
 
     fn plugin_rows(&self) -> Vec<crate::host::PluginRow> {

@@ -261,6 +261,7 @@ mod viewport_page_focus;
 mod visual_invariants;
 mod vlist_staleness;
 mod webkit_focus_restores;
+mod whats_new;
 mod whats_sent_frame_reports;
 mod window_buttons;
 mod window_forget;

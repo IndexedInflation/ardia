@@ -155,6 +155,16 @@ pub(crate) fn item_build(item: &AnyObject) -> String {
     build.map(|build| build.to_string()).unwrap_or_default()
 }
 
+fn note_changes(item: &AnyObject) {
+    let changes: Option<Retained<NSString>> = unsafe { msg_send![item, itemDescription] };
+    super::note_offered(
+        &changes
+            .map(|changes| changes.to_string())
+            .unwrap_or_default(),
+        &item_build(item),
+    );
+}
+
 pub(crate) fn item_version(item: &AnyObject) -> String {
     let shown: Option<Retained<NSString>> = unsafe { msg_send![item, displayVersionString] };
     shown
@@ -315,6 +325,7 @@ define_class!(
             let version = shown
                 .map(|v| display_version(&v.to_string()))
                 .unwrap_or_default();
+            note_changes(item);
             note_later(SwitchEvent::Found(version));
             super::settle_now();
             super::notify_updates();
@@ -340,6 +351,7 @@ define_class!(
             _install: &block2::Block<dyn Fn()>,
         ) -> Bool {
             let build = item_build(item);
+            note_changes(item);
             crate::update_prewarm::start(&build);
             super::on_staged(&build, &item_version(item), item_channel(item).as_deref());
             Bool::NO

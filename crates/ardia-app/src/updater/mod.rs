@@ -5,6 +5,7 @@ use ardia_ui::host::{PendingUpdate, UpdateChannel, UpdateCommand, UpdaterState};
 
 use crate::update_cadence::{self, Cadence};
 
+mod change_notes;
 mod channel;
 #[path = "desktop/lifecycle.rs"]
 pub mod lifecycle;
@@ -15,6 +16,7 @@ mod skip;
 pub(crate) mod staged_copies;
 mod staging;
 
+pub use change_notes::*;
 pub use channel::*;
 pub use pending::*;
 use schedule::{arm_tick, deferred_start};
