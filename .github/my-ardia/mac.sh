@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+base="${MY_ARDIA_HOME:-$HOME/Library/MyArdia}"
+src="$base/src" work="$base/work" failed="$base/failed"
+START_FREE=12 STOP_FREE=5
+export GH_REPO=IndexedInflation/ardia
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export RUSTC_WRAPPER="$base/bin/sccache" SCCACHE_DIR="$base/kept" SCCACHE_CACHE_SIZE="${KEPT_SIZE:-1500M}" SCCACHE_IDLE_TIMEOUT=0
+export CARGO_INCREMENTAL=0 ARDIA_ENGINE_CACHE="$base/engine" MY_ARDIA_FAILED="$failed"
+export GITHUB_OUTPUT="$work/output"
+
+say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+free() { df -g "$base" | awk 'NR == 2 { print $4 }'; }
+told() { sed -n "s/^$1=//p" "$GITHUB_OUTPUT" | tail -1; }
+
+lock="$base/lock"
+/usr/bin/shlock -f "$lock" -p $$ || exit 0
+watcher=""
+finish() {
+  [ -z "$watcher" ] || kill "$watcher" 2>/dev/null
+  "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1
+  rm -rf "$work"
+  rm -f "$lock"
+}
+trap finish EXIT
+trap 'exit 1' TERM INT
+
+tidy_engine() {
+  ls -dt "$ARDIA_ENGINE_CACHE"/*/ 2>/dev/null | tail -n +2 | while read -r old; do rm -rf "$old"; done
+}
+
+fresh() {
+  rm -rf "$work"
+  mkdir -p "$work" "$failed" "$SCCACHE_DIR" "$ARDIA_ENGINE_CACHE"
+  : > "$GITHUB_OUTPUT"
+}
+
+prepare() {
+  cd "$src" || return 1
+  git cherry-pick --abort 2>/dev/null; git merge --abort 2>/dev/null
+  git reset -q --hard && git clean -qfdx && git checkout -q --detach origin/my-ardia || return 1
+  rm -f source.json
+  if gh api "repos/$GH_REPO/releases/latest" -q .tag_name >/dev/null 2>"$work/none"; then
+    gh release download --pattern source.json || return 1
+  else
+    grep -q 'HTTP 404' "$work/none" || return 1
+  fi
+  python3 "$here/plan.py" && rm -f source.json
+}
+
+check() {
+  local test
+  for test in "$here"/test_*.py; do python3 "$test" || return 1; done
+  node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs || return 1
+  CARGO_TARGET_DIR="$work/test" CARGO_PROFILE_DEV_DEBUG=0 cargo test -p ardia-ui --lib -- update_ whats_new || return 1
+  rm -rf "$work/test"
+}
+
+build() {
+  CI=true CARGO_TARGET_DIR="$work/app" scripts/build-gpui-macos.sh --release --arch arm64 --runtime-shaders --out "$work/built" || return 1
+  rm -rf "$work/app"
+  ditto -c -k --keepParent "$work/built/Ardia.app" "$work/Ardia.zip" && rm -rf "$work/built"
+}
+
+secret() { security find-generic-password -s "My Ardia signing $1" -w; }
+
+deliver() {
+  gh release download --pattern changes.json --output "$work/earlier.json" 2>/dev/null
+  python3 "$here/notes.py" "$work/earlier.json" "$work/changes.json" || return 1
+  CERTIFICATE="$(secret p12)" CERTIFICATE_PASSWORD="$(secret password)" UPDATE_KEY="$(secret ed)" \
+    "$here/sign.sh" "$work/Ardia.zip" "$work/signed" "$work/changes.json" || return 1
+  rm -f "$work/Ardia.zip"
+  ditto -x -k "$work/signed/Ardia.zip" "$work/try" || return 1
+  "$here/try.sh" "$work/try/Ardia.app" "$BUILD" || return 2
+  rm -rf "$work/try"
+  "$here/publish.sh" "$work/signed"
+}
+
+remember() {
+  if [ -e "$work/low" ]; then say "stopped: the disk was nearly full"; exit 0; fi
+  if ! git ls-remote -q origin my-ardia >/dev/null 2>&1; then say "stopped: no internet"; exit 0; fi
+  touch "$failed/$MINE-$UPSTREAM-$(date +%s)"
+  say "$1 didn't pass, so nothing was published; trying the next way"
+}
+
+while :; do
+  fresh
+  prepare || { say "couldn't check for updates, trying again later"; exit 0; }
+  [ "$(told build)" = true ] || exit 0
+  if [ "$(free)" -lt "$START_FREE" ]; then say "waiting: a build needs $START_FREE GB free"; exit 0; fi
+  if [ -z "$watcher" ]; then
+    ( while sleep 5; do [ "$(free)" -ge "$STOP_FREE" ] || { touch "$work/low"; pkill -P $$; pkill -f "$work/"; }; done ) &
+    watcher=$!
+  fi
+  export MINE="$(told mine)" UPSTREAM="$(told upstream)"
+  started=$SECONDS
+  say "building $UPSTREAM with $MINE"
+  python3 "$here/plan.py" join "$MINE" "$UPSTREAM" "$(told skipped)" "$(told rule)" || { remember "joining"; continue; }
+  export LEFT="$(told left)" VERSION="$(. ./version.env && echo "$ARDIA_VERSION")" BUILD="$(date -u +%Y%m%d%H%M)"
+  check || { remember "the check"; continue; }
+  say "checked after $((SECONDS - started)) s"
+  build || { remember "the build"; continue; }
+  say "built after $((SECONDS - started)) s"
+  "$RUSTC_WRAPPER" --show-stats | grep -E 'Cache (hits|misses) +[0-9]|Cache size'
+  deliver
+  case $? in
+    0) say "published $VERSION ($BUILD) after $((SECONDS - started)) s"; rm -f "$failed"/*; tidy_engine; exit 0 ;;
+    2) remember "starting it" ;;
+    *) say "couldn't deliver it, trying again later"; exit 0 ;;
+  esac
+done

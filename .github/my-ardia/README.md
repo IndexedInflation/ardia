@@ -6,13 +6,20 @@ release. His installed app checks that release every hour, downloads it by itsel
 button on the new tab page.
 
 - Put new changes on `my-ardia`. Nothing else needs doing.
-- `plan.py` picks the newest Ardia release and merges it. If one of his commits changed the same
-  lines, Ardia wins and that whole commit is left out. Keep each feature in its own commit.
+- `plan.py` picks the newest Ardia release and merges it, keeping both sides. Where both added lines in one
+  place, both stay. Where both rewrote the very same lines, his lines stay and the rest of Ardia's update comes
+  in. If that fails to build or pass its tests, Ardia's lines are used in just those places, and only then is
+  that one commit left out. Keep each feature in its own commit.
 - A build that fails any step is never published, so the installed app keeps working.
 - `ardia-signing` (a GitHub environment) holds the signing keys. Never change `update-key.pub`: installed apps
   only accept updates signed with the matching key. Copies of the keys are in Jake's login Keychain, under
   "My Ardia signing".
 
-No AI is involved. A combination that keeps failing is tried again without one of his changes at a time, and at
+No AI is involved. A combination that fails is tried again straight away in the next way: without one of his changes at a time, and at
 last without any, so Ardia still updates. The release notes name what was left out. Every new Ardia release and
 every push starts again with all of his changes.
+
+Jake's Mac does the building: `mac-setup.sh` installs `~/Library/MyArdia` and a LaunchAgent that runs `mac.sh` every 30
+minutes. It keeps about 2-3 GB (source, engine and at most 1.5 GB of finished pieces), deletes everything else after each
+build, needs 12 GB free to start and stops below 5 GB. `~/Library/MyArdia/log.txt` says what it did. It publishes to
+the same releases, so GitHub's own build only steps in when a change is 3 hours old and still not out.

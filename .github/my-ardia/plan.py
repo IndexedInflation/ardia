@@ -1,8 +1,9 @@
-import json, os, re, subprocess, sys
+import json, os, pathlib, re, subprocess, sys, tempfile, time
 
 UPSTREAM = "https://github.com/ardia-browser/ardia.git"
-FULL_TRIES = 3
 SINGLE_TRIES = 6
+RESUMES = 12
+MARK = 60
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d+))?")
 
 
@@ -53,20 +54,64 @@ def touching(repo, commits, files):
     ]
 
 
-def leave_out(failed, commits, first):
-    if failed < FULL_TRIES:
-        return []
-    if not commits:
-        return None
-    order = [*first, *(commit for commit in reversed(commits) if commit not in first)]
-    steps = [[commit] for commit in order[:SINGLE_TRIES]]
+def attempt(failed, commits, clashing):
+    order = [*clashing, *(commit for commit in reversed(commits) if commit not in clashing)]
+    steps = [("mine", []), ("ardia" if clashing else "mine", [])]
+    steps += [("mine", [commit]) for commit in order[:SINGLE_TRIES]]
     if len(commits) > 1:
-        steps.append(commits)
-    step = failed - FULL_TRIES
-    return steps[step] if step < len(steps) else None
+        steps.append(("mine", commits))
+    return steps[failed] if failed < len(steps) else None
 
 
-def combine(repo, mine, upstream, skipped):
+def blend(merged, rule):
+    result, part, held = [], None, {}
+    for line in merged.splitlines(keepends=True):
+        mark = line[:MARK] if line[:1] in b"<|=>" and line[:MARK] == line[:1] * MARK else None
+        if mark is None:
+            (result if part is None else held[part]).append(line)
+        elif mark[:1] == b"<":
+            part, held = "ardia", {"ardia": [], "before": [], "mine": []}
+        elif mark[:1] == b"|":
+            part = "before"
+        elif mark[:1] == b"=":
+            part = "mine"
+        else:
+            result += held[rule] if held["before"] else held["ardia"] + held["mine"]
+            part = None
+    return b"".join(result)
+
+
+def settle(repo, rule):
+    stages = {}
+    for entry in git(repo, "ls-files", "-u", "-z").stdout.split("\0")[:-1]:
+        about, path = entry.split("\t", 1)
+        mode, blob, stage = about.split()
+        stages.setdefault(path, {})[stage] = mode, blob
+    if not stages:
+        return False
+    settled = {}
+    with tempfile.TemporaryDirectory() as place:
+        for path, sides in stages.items():
+            if not {"2", "3"} <= sides.keys() or any(not mode.startswith("100") for mode, _ in sides.values()):
+                return False
+            names = []
+            for stage in "213":
+                names.append(os.path.join(place, stage))
+                body = b""
+                if stage in sides:
+                    body = subprocess.run(["git", "-C", repo, "cat-file", "blob", sides[stage][1]], check=True, capture_output=True).stdout
+                pathlib.Path(names[-1]).write_bytes(body)
+            merged = subprocess.run(["git", "merge-file", "-p", "--zdiff3", f"--marker-size={MARK}", *names], capture_output=True)
+            if not 0 <= merged.returncode <= 127:
+                return False
+            settled[path] = blend(merged.stdout, rule)
+    for path, body in settled.items():
+        pathlib.Path(repo, path).write_bytes(body)
+        git(repo, "add", "--", path)
+    return True
+
+
+def combine(repo, mine, upstream, skipped, rule):
     who = ["-c", "user.name=My Ardia", "-c", "user.email=actions@users.noreply.github.com"]
     git(repo, "checkout", "-q", "--detach", mine)
     if not skipped:
@@ -81,7 +126,11 @@ def combine(repo, mine, upstream, skipped):
             left.append(commit)
             continue
         picked = git(repo, *who, "cherry-pick", "--allow-empty", "--keep-redundant-commits", commit, check=False)
-        if picked.returncode:
+        if picked.returncode == 0:
+            continue
+        if settle(repo, rule):
+            git(repo, *who, "commit", "-q", "--allow-empty", "--no-verify", "--no-edit")
+        else:
             git(repo, "cherry-pick", "--abort")
             left.append(commit)
     return left
@@ -107,19 +156,39 @@ def main():
     mine = git(".", "rev-parse", "HEAD").stdout.strip()
     upstream, files = choose(".", mine, latest, published and published["upstream"])
     build = changed(mine, upstream, published) or os.environ.get("FORCE") == "true"
-    skipped = []
+    hours = float(os.environ.get("WAIT_HOURS") or 0)
+    if build and hours and os.environ.get("FORCE") != "true" and waits(when(tag, mine), time.time(), hours):
+        print("::notice::Jake's Mac builds this first; GitHub steps in if it hasn't")
+        build = False
+    step = "mine", []
     if build:
         commits = changes(".", mine, upstream)
-        skipped = leave_out(failures(mine, upstream), commits, touching(".", commits, files))
-        build = skipped is not None
+        step = attempt(failures(mine, upstream), commits, touching(".", commits, files))
+        build = step is not None
+    rule, skipped = step or ("mine", [])
     if files:
-        print(f"::notice::{tag} changed the same lines as your own code, so Ardia wins: {', '.join(files)}")
-    print(f"newest {tag}, merging {upstream}, build {build}, leaving out {skipped}")
+        print(f"::notice::{tag} and your own code changed the same places, keeping both where possible: {', '.join(files)}")
+    print(f"newest {tag}, merging {upstream}, build {build}, leaving out {skipped}, same lines go to {rule}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
-        handle.write(f"build={str(build).lower()}\nmine={mine}\nupstream={upstream}\nskipped={' '.join(skipped or [])}\n")
+        handle.write(f"build={str(build).lower()}\nmine={mine}\nupstream={upstream}\nrule={rule}\nskipped={' '.join(skipped)}\n")
+
+
+def waits(changed_at, now, hours):
+    return now - max(changed_at) < hours * 3600
+
+
+def when(tag, mine):
+    published = subprocess.run(
+        ["gh", "api", f"repos/ardia-browser/ardia/releases/tags/{tag}", "-q", ".published_at|fromdateiso8601"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    committed = git(".", "show", "-s", "--format=%ct", mine).stdout.strip()
+    return [int(moment) for moment in (published, committed) if moment.isdigit()]
 
 
 def failures(mine, upstream):
+    if folder := os.environ.get("MY_ARDIA_FAILED"):
+        return len(list(pathlib.Path(folder).glob(f"{mine}-{upstream}-*")))
     reply = subprocess.run(
         ["gh", "api", f"repos/{os.environ['GH_REPO']}/actions/caches?key=failed-{mine}-{upstream}-", "-q", ".total_count"],
         check=True, capture_output=True, text=True,
@@ -127,11 +196,42 @@ def failures(mine, upstream):
     return int(reply.stdout)
 
 
+def stalled(run, jobs, mine, published_at):
+    if run["conclusion"] != "failure" or run["head_sha"] != mine or run["run_attempt"] > RESUMES:
+        return False
+    if published_at and run["created_at"] <= published_at:
+        return False
+    ended = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+    built = any(job["name"] == "build" and job["conclusion"] == "success" for job in jobs)
+    return built and bool(ended) and all(job["conclusion"] == "cancelled" and not job["runner_id"] for job in ended)
+
+
+def api(path, *more):
+    reply = subprocess.run(["gh", "api", f"repos/{os.environ['GH_REPO']}/{path}", *more], capture_output=True, text=True, check=True)
+    return json.loads(reply.stdout or "null")
+
+
+def resume():
+    mine = git(".", "rev-parse", "HEAD").stdout.strip()
+    try:
+        published_at = api("releases/latest")["created_at"]
+    except subprocess.CalledProcessError:
+        published_at = None
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2 * 86400))
+    recent = api(f"actions/workflows/my-ardia.yml/runs?status=failure&per_page=5&created=%3E{since}")["workflow_runs"]
+    for run in recent[:1]:
+        if stalled(run, api(f"actions/runs/{run['id']}/jobs")["jobs"], mine, published_at):
+            api(f"actions/runs/{run['id']}/rerun-failed-jobs", "-X", "POST")
+            print(f"::notice::carrying on with run {run['id']}, which found no free Mac after building")
+            with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+                handle.write("resumed=true\n")
+
+
 def join():
-    mine, upstream, skipped = sys.argv[2:5]
+    mine, upstream, skipped, rule = sys.argv[2:6]
     if not known(".", upstream):
         git(".", "fetch", "-q", "--no-tags", UPSTREAM, upstream)
-    left = combine(".", mine, upstream, skipped.split())
+    left = combine(".", mine, upstream, skipped.split(), rule)
     names = [git(".", "show", "-s", "--format=%s", commit).stdout.strip() for commit in left]
     print("left out:", names or "nothing")
     with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
@@ -139,4 +239,4 @@ def join():
 
 
 if __name__ == "__main__":
-    join() if sys.argv[1:2] == ["join"] else main()
+    {"join": join, "resume": resume}.get("".join(sys.argv[1:2]), main)()

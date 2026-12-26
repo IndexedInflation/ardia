@@ -1,4 +1,4 @@
-import pathlib, subprocess, sys, tempfile, unittest
+import os, pathlib, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import plan
@@ -31,7 +31,7 @@ class Choice(unittest.TestCase):
         for name, text in zip(pairs[::2], pairs[1::2]):
             pathlib.Path(self.repo, name).write_text(text)
         git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-qm", "c")
+        git(self.repo, "commit", "--allow-empty", "-qm", "c")
         return git(self.repo, "rev-parse", "HEAD")
 
     def mine(self, *pairs):
@@ -47,15 +47,51 @@ class Choice(unittest.TestCase):
         mine = self.mine("c", "mine")
         self.assertEqual(plan.choose(self.repo, mine, new, None), (new, []))
 
-    def test_when_the_same_line_changed_ardias_version_wins_and_his_other_changes_stay(self):
-        new = self.upstream("a", "one\nTHEIRS\nthree\n", "b", "new")
-        clash = self.mine("a", "one\nMINE\nthree\n", "half", "no half changes")
+    def text(self, name):
+        return pathlib.Path(self.repo, name).read_text()
+
+    def test_on_the_same_line_his_stays_and_the_rest_of_ardias_update_comes_in(self):
+        new = self.upstream("a", "one\nTHEIRS\nthree\n4\n5\n6\nTHEIR END\n", "b", "new")
+        self.mine("a", "one\nMINE\nthree\n", "half", "h")
         mine = self.mine("c", "kept")
         self.assertEqual(plan.choose(self.repo, mine, new, None), (new, ["a"]))
-        self.assertEqual(plan.combine(self.repo, mine, new, []), [clash])
-        self.assertEqual(pathlib.Path(self.repo, "a").read_text(), "one\nTHEIRS\nthree\n")
-        self.assertEqual(pathlib.Path(self.repo, "c").read_text(), "kept")
-        self.assertFalse(pathlib.Path(self.repo, "half").exists())
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "mine"), [])
+        self.assertTrue(self.text("a").startswith("one\nMINE\n"))
+        self.assertNotIn("<<<<", self.text("a"))
+        self.assertEqual((self.text("b"), self.text("half"), self.text("c")), ("new", "h", "kept"))
+
+    def test_far_apart_edits_in_a_clashing_file_all_survive(self):
+        middle = "".join(f"{n}\n" for n in range(20))
+        git(self.repo, "checkout", "-q", "main")
+        self.commit("long", "x\n" + middle + "y\n")
+        git(self.repo, "branch", "-f", "mine", "main")
+        new = self.upstream("long", "THEIRS\n" + middle + "THEIR END\n")
+        mine = self.mine("long", "MINE\n" + middle.replace("10\n", "TEN\n") + "y\n")
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "mine"), [])
+        self.assertEqual(self.text("long"), "MINE\n" + middle.replace("10\n", "TEN\n") + "THEIR END\n")
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "ardia"), [])
+        self.assertEqual(self.text("long"), "THEIRS\n" + middle.replace("10\n", "TEN\n") + "THEIR END\n")
+
+    def test_both_adding_lines_in_the_same_place_keeps_both(self):
+        new = self.upstream("a", "one\ntheir new\ntwo\nthree\n")
+        mine = self.mine("a", "one\nmy new\ntwo\nthree\n")
+        for rule in ("mine", "ardia"):
+            self.assertEqual(plan.combine(self.repo, mine, new, [], rule), [])
+            self.assertEqual(self.text("a"), "one\ntheir new\nmy new\ntwo\nthree\n")
+
+    def test_clashing_new_files_and_pictures_never_leave_markers(self):
+        new = self.upstream("n", "same\ntheirs\n")
+        mine = self.mine("n", "same\nmine\n")
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "mine"), [])
+        self.assertEqual(self.text("n"), "same\ntheirs\nmine\n")
+        pathlib.Path(self.repo, "p").write_bytes(b"\0theirs")
+        git(self.repo, "checkout", "-q", "main")
+        new = self.commit()
+        git(self.repo, "checkout", "-q", "mine")
+        pathlib.Path(self.repo, "p").write_bytes(b"\0mine")
+        picture = self.commit()
+        self.assertEqual(plan.combine(self.repo, picture, new, [], "mine"), [picture])
+        self.assertEqual(pathlib.Path(self.repo, "p").read_bytes(), b"\0theirs")
 
     def test_leaving_one_change_out_keeps_the_others_and_ardias_update(self):
         new = self.upstream("b", "new")
@@ -63,7 +99,7 @@ class Choice(unittest.TestCase):
         two = self.mine("d", "second")
         three = self.mine("e", "third")
         self.assertEqual(plan.changes(self.repo, three, new), [one, two, three])
-        self.assertEqual(plan.combine(self.repo, three, new, [two]), [two])
+        self.assertEqual(plan.combine(self.repo, three, new, [two], "mine"), [two])
         there = {path.name for path in pathlib.Path(self.repo).iterdir()} - {".git"}
         self.assertEqual(there, {"version.env", "a", "b", "c", "e"})
 
@@ -75,14 +111,14 @@ class Choice(unittest.TestCase):
         stuck = self.mine("a", "one\nMINE\nthree\n")
         mine = self.mine("c", "kept")
         self.assertEqual(plan.choose(self.repo, mine, new, None), (new, ["a"]))
-        self.assertEqual(plan.combine(self.repo, mine, new, []), [stuck])
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "mine"), [stuck])
         self.assertEqual(pathlib.Path(self.repo, "c").read_text(), "kept")
         self.assertFalse(pathlib.Path(self.repo, "a").exists())
 
     def test_everything_fits_so_nothing_is_left_out(self):
         new = self.upstream("a", "ONE\ntwo\nthree\n\n\n\nfour\n")
         mine = self.mine("c", "mine")
-        self.assertEqual(plan.combine(self.repo, mine, new, []), [])
+        self.assertEqual(plan.combine(self.repo, mine, new, [], "mine"), [])
         self.assertEqual(pathlib.Path(self.repo, "c").read_text(), "mine")
         self.assertTrue(pathlib.Path(self.repo, "a").read_text().startswith("ONE"))
 
@@ -99,19 +135,66 @@ class Choice(unittest.TestCase):
 
 
 class Retries(unittest.TestCase):
-    def test_tries_everything_three_times_then_leaves_one_change_out_then_all(self):
-        steps = [plan.leave_out(failed, ["x", "y", "z"], ["y"]) for failed in range(8)]
-        self.assertEqual(steps, [[], [], [], ["y"], ["z"], ["x"], ["x", "y", "z"], None])
+    def steps(self, count, *rest):
+        return [plan.attempt(failed, *rest) for failed in range(count)]
+
+    def test_without_a_clash_everything_is_tried_twice_then_one_change_is_left_out_then_all(self):
+        self.assertEqual(
+            self.steps(7, ["x", "y", "z"], []),
+            [("mine", []), ("mine", []), ("mine", ["z"]), ("mine", ["y"]), ("mine", ["x"]), ("mine", ["x", "y", "z"]), None],
+        )
+
+    def test_a_clash_tries_his_lines_then_ardias_lines_then_leaves_that_change_out(self):
+        self.assertEqual(
+            self.steps(7, ["x", "y", "z"], ["y"]),
+            [("mine", []), ("ardia", []), ("mine", ["y"]), ("mine", ["z"]), ("mine", ["x"]), ("mine", ["x", "y", "z"]), None],
+        )
 
     def test_many_changes_do_not_mean_endless_tries(self):
         many = [str(n) for n in range(50)]
-        steps = [plan.leave_out(failed, many, []) for failed in range(20)]
-        self.assertEqual(steps[9], many)
-        self.assertIsNone(steps[10])
+        steps = self.steps(20, many, [])
+        self.assertEqual(steps[8], ("mine", many))
+        self.assertIsNone(steps[9])
 
     def test_nothing_of_his_to_leave_out(self):
-        self.assertEqual(plan.leave_out(2, [], []), [])
-        self.assertIsNone(plan.leave_out(3, [], []))
+        self.assertEqual(self.steps(3, [], []), [("mine", []), ("mine", []), None])
+
+
+class Resuming(unittest.TestCase):
+    run_ = {"conclusion": "failure", "head_sha": "m", "run_attempt": 1, "created_at": "2026-12-26T14:00:00Z"}
+
+    def jobs(self, **ends):
+        jobs = {"plan": "success", "build": "success", "check": "cancelled", "sign": "skipped", **ends}
+        return [{"name": name, "conclusion": end, "runner_id": 0 if end in ("cancelled", "skipped") else 7} for name, end in jobs.items()]
+
+    def test_a_finished_build_that_found_no_free_mac_is_carried_on_with(self):
+        self.assertTrue(plan.stalled(self.run_, self.jobs(), "m", None))
+        self.assertTrue(plan.stalled(self.run_, self.jobs(check="success", sign="cancelled"), "m", "2026-12-26T13:00:00Z"))
+
+    def test_real_failures_old_code_and_already_published_runs_are_not(self):
+        self.assertFalse(plan.stalled(self.run_, self.jobs(check="failure"), "m", None))
+        self.assertFalse(plan.stalled(self.run_, self.jobs(build="cancelled"), "m", None))
+        self.assertFalse(plan.stalled(self.run_, self.jobs(check="success"), "m", None))
+        self.assertFalse(plan.stalled(self.run_, self.jobs(), "newer", None))
+        self.assertFalse(plan.stalled(self.run_, self.jobs(), "m", "2026-12-26T15:00:00Z"))
+        self.assertFalse(plan.stalled({**self.run_, "conclusion": "cancelled"}, self.jobs(), "m", None))
+        self.assertFalse(plan.stalled({**self.run_, "run_attempt": plan.RESUMES + 1}, self.jobs(), "m", None))
+
+
+class TakingTurns(unittest.TestCase):
+    def test_github_waits_for_the_mac_after_the_newest_change(self):
+        self.assertTrue(plan.waits([0, 7200], 7200 + 3600, 3))
+        self.assertFalse(plan.waits([0, 7200], 7200 + 3 * 3600, 3))
+
+    def test_the_mac_counts_its_own_failed_tries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("m-u-1", "m-u-2", "m-other-3"):
+                pathlib.Path(folder, name).touch()
+            os.environ["MY_ARDIA_FAILED"] = folder
+            try:
+                self.assertEqual((plan.failures("m", "u"), plan.failures("x", "u")), (2, 0))
+            finally:
+                del os.environ["MY_ARDIA_FAILED"]
 
 
 class Needed(unittest.TestCase):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-zip="$1" out="$2"
+zip="$1" out="$2" changes="$3"
 work="$(mktemp -d)"
 keychain="$work/sign.keychain-db"
 trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -20,6 +20,9 @@ identity="$(security find-identity "$keychain" | awk '/^ *1\)/ { print $2; exit 
 [ -n "$identity" ]
 ditto -x -k "$zip" "$work/app"
 app="$work/app/Ardia.app"
+[ -s "$changes" ] || echo '{"tag":null,"builds":[]}' > "$changes"
+cp "$changes" "$app/Contents/Resources/ArdiaChanges.json"
+chmod 644 "$app/Contents/Resources/ArdiaChanges.json"
 SIGN_UPDATE_OUT="$work/sign_update" "$here/finish.sh" "$app" "$VERSION" "$BUILD" "$(cat "$here/update-key.pub")" \
   "$identity" "$here/../../crates/ardia-app/resources/Ardia.entitlements"
 security list-keychains -d user -s $kept
@@ -30,5 +33,6 @@ signed="$("$work/sign_update" --ed-key-file "$work/update.key" "$out/Ardia.zip")
 signature="$(sed -E 's/.*edSignature="([^"]+)".*/\1/' <<<"$signed")"
 "$work/sign_update" --verify --ed-key-file "$work/update.key" "$out/Ardia.zip" "$signature"
 python3 "$here/appcast.py" "$VERSION" "$BUILD" \
-  "https://github.com/IndexedInflation/ardia/releases/download/my-ardia-$BUILD/Ardia.zip" <<<"$signed" > "$out/appcast.xml"
+  "https://github.com/IndexedInflation/ardia/releases/download/my-ardia-$BUILD/Ardia.zip" "$changes" <<<"$signed" > "$out/appcast.xml"
 printf '{"mine":"%s","upstream":"%s","version":"%s","build":"%s"}\n' "$MINE" "$UPSTREAM" "$VERSION" "$BUILD" > "$out/source.json"
+cp "$changes" "$out/changes.json"

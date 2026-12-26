@@ -2,7 +2,7 @@ name: My Ardia
 
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17,47 * * * *"
   push:
     branches: [my-ardia]
   workflow_dispatch:
@@ -32,6 +32,7 @@ jobs:
       mine: ${{ steps.plan.outputs.mine }}
       upstream: ${{ steps.plan.outputs.upstream }}
       skipped: ${{ steps.plan.outputs.skipped }}
+      rule: ${{ steps.plan.outputs.rule }}
       runner: ${{ steps.machine.outputs.runner }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -45,21 +46,32 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - run: python3 .github/my-ardia/test_plan.py && python3 .github/my-ardia/test_appcast.py
+      - run: for test in .github/my-ardia/test_*.py; do python3 "$test"; done
       - name: See what is already out
         run: |
           if gh release view --json tagName >/dev/null 2>&1; then
             gh release download --pattern source.json
           fi
+      - name: Carry on with a finished build that found no free Mac
+        id: resume
+        run: python3 .github/my-ardia/plan.py resume || true
       - id: plan
+        if: steps.resume.outputs.resumed != 'true'
         env:
           FORCE: ${{ inputs.force || false }}
+          WAIT_HOURS: 3
         run: python3 .github/my-ardia/plan.py
+      - name: Keep only the newest reusable work, so notes on failed tries are never pushed out
+        run: |
+          for kind in build check; do
+            gh cache list --key "reuse-$kind-" --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' |
+              while read -r old; do gh cache delete "$old"; done
+          done || true
       - name: Pick a build machine, switching kind after a failure
         id: machine
         run: |
           failed="$(gh run list --workflow my-ardia.yml --status completed --limit 20 --json conclusion \
-            --jq '[.[].conclusion]|(index("success") // length)' || echo 0)"
+            --jq '[.[].conclusion|select(. == "success" or . == "failure")]|(index("success") // length)' || echo 0)"
           if [ $((failed % 2)) = 0 ]; then echo "runner=macos-26-intel"; else echo "runner=macos-latest"; fi >> "$GITHUB_OUTPUT"
 
   build:
@@ -84,13 +96,29 @@ jobs:
           UPSTREAM: ${{ needs.plan.outputs.upstream }}
           MINE: ${{ needs.plan.outputs.mine }}
           SKIPPED: ${{ needs.plan.outputs.skipped }}
+          RULE: ${{ needs.plan.outputs.rule }}
         run: |
-          python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED"
+          python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED" "$RULE"
           . ./version.env
           echo "version=$ARDIA_VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
       - run: scripts/ci/metal-toolchain.sh
       - run: npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')" && pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/reuse
+          key: reuse-build-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: reuse-build-${{ runner.arch }}-
+      - name: Reuse what did not change since the last build
+        run: |
+          if brew install --quiet sccache; then
+            {
+              echo "RUSTC_WRAPPER=$(command -v sccache)"
+              echo "SCCACHE_DIR=$HOME/reuse"
+              echo "SCCACHE_CACHE_SIZE=2G"
+              echo "CARGO_INCREMENTAL=0"
+            } >> "$GITHUB_ENV"
+          fi
       - id: ready
         run: echo yes=true >> "$GITHUB_OUTPUT"
       - run: scripts/build-gpui-macos.sh --release --arch arm64 --out build
@@ -101,6 +129,14 @@ jobs:
           path: Ardia.zip
           compression-level: 0
           retention-days: 3
+      - if: always() && steps.ready.outputs.yes == 'true'
+        run: sccache --show-stats && sccache --stop-server || true
+      - if: always() && steps.ready.outputs.yes == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/reuse
+          key: reuse-build-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   check:
     needs: plan
@@ -120,19 +156,74 @@ jobs:
           UPSTREAM: ${{ needs.plan.outputs.upstream }}
           MINE: ${{ needs.plan.outputs.mine }}
           SKIPPED: ${{ needs.plan.outputs.skipped }}
-        run: python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED"
+          RULE: ${{ needs.plan.outputs.rule }}
+        run: python3 .github/my-ardia/plan.py join "$MINE" "$UPSTREAM" "$SKIPPED" "$RULE"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - run: npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')" && pnpm install --frozen-lockfile
       - run: scripts/ci/metal-toolchain.sh
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/reuse
+          key: reuse-check-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: reuse-check-${{ runner.arch }}-
+      - name: Reuse what did not change since the last build
+        run: |
+          if brew install --quiet sccache; then
+            {
+              echo "RUSTC_WRAPPER=$(command -v sccache)"
+              echo "SCCACHE_DIR=$HOME/reuse"
+              echo "SCCACHE_CACHE_SIZE=2G"
+              echo "CARGO_INCREMENTAL=0"
+            } >> "$GITHUB_ENV"
+          fi
       - id: ready
         run: echo yes=true >> "$GITHUB_OUTPUT"
       - run: node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs
-      - run: cargo test -p ardia-ui --lib update_
+      - run: cargo test -p ardia-ui --lib -- update_ whats_new
+      - if: always() && steps.ready.outputs.yes == 'true'
+        run: sccache --show-stats && sccache --stop-server || true
+      - if: always() && steps.ready.outputs.yes == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/reuse
+          key: reuse-check-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  notes:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: List what changed since the last update
+        env:
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+          MINE: ${{ needs.plan.outputs.mine }}
+          LEFT: ${{ needs.build.outputs.left }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          gh release download --pattern changes.json --output earlier.json || echo "no earlier list"
+          python3 .github/my-ardia/notes.py earlier.json changes.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: notes
+          path: changes.json
+          retention-days: 3
 
   sign:
-    needs: [plan, build, check]
+    needs: [plan, build, check, notes]
     runs-on: macos-latest
     timeout-minutes: 30
     environment: ardia-signing
@@ -145,6 +236,11 @@ jobs:
         with:
           name: built
           path: in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: notes
+          path: in
       - name: Sign it
         env:
           CERTIFICATE: ${{ secrets.ARDIA_CERTIFICATE }}
@@ -154,7 +250,7 @@ jobs:
           BUILD: ${{ needs.build.outputs.build }}
           MINE: ${{ needs.plan.outputs.mine }}
           UPSTREAM: ${{ needs.plan.outputs.upstream }}
-        run: .github/my-ardia/sign.sh in/Ardia.zip out
+        run: .github/my-ardia/sign.sh in/Ardia.zip out in/changes.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: signed
@@ -166,7 +262,11 @@ jobs:
     needs: [plan, build, sign]
     runs-on: macos-latest
     timeout-minutes: 20
+    outputs:
+      ready: ${{ steps.ready.outputs.yes }}
     steps:
+      - id: ready
+        run: echo yes=true >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.plan.outputs.mine }}
@@ -190,37 +290,40 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: my-ardia-${{ needs.build.outputs.build }}
+      BUILD: ${{ needs.build.outputs.build }}
       VERSION: ${{ needs.build.outputs.version }}
       MINE: ${{ needs.plan.outputs.mine }}
       UPSTREAM: ${{ needs.plan.outputs.upstream }}
       LEFT: ${{ needs.build.outputs.left }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.mine }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: signed
           path: signed
-      - run: |
-          gh release create "$TAG" --draft --target "$MINE" --title "My Ardia $VERSION" \
-            --notes "Personal build of [Ardia](https://github.com/ardia-browser/ardia) at $UPSTREAM merged with $MINE. Not an official release. Left out: $LEFT" \
-            signed/Ardia.zip signed/appcast.xml signed/source.json
-          gh release edit "$TAG" --draft=false --latest
-      - name: Keep the last three
-        run: |
-          gh release list --limit 100 --json tagName,createdAt --jq '[.[]|select(.tagName|startswith("my-ardia-"))]|sort_by(.createdAt)|reverse|.[3:][].tagName' |
-            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+      - run: .github/my-ardia/publish.sh signed
 
   remember:
     needs: [plan, build, check, try]
     if: >-
       always() &&
       ((needs.build.result == 'failure' && needs.build.outputs.ready == 'true') ||
-      (needs.check.result == 'failure' && needs.check.outputs.ready == 'true') || needs.try.result == 'failure')
+      (needs.check.result == 'failure' && needs.check.outputs.ready == 'true') || (needs.try.result == 'failure' && needs.try.outputs.ready == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: write
     steps:
       - run: touch failed
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: failed
           key: failed-${{ needs.plan.outputs.mine }}-${{ needs.plan.outputs.upstream }}-${{ github.run_id }}
+      - name: Try the next way straight away
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run my-ardia.yml --ref my-ardia
