@@ -3,23 +3,11 @@ set -euo pipefail
 base="${MY_ARDIA_HOME:-/Users/Shared/MyArdia}"
 label=local.my-ardia.builder
 agent="$HOME/Library/LaunchAgents/$label.plist"
-sccache=0.23.0
-mkdir -p "$base/bin" "$HOME/Library/LaunchAgents"
+mkdir -p "$base" "$HOME/Library/LaunchAgents"
 chmod 700 "$base"
 if [ ! -d "$base/src/.git" ]; then
   git clone -q --filter=blob:none --no-checkout --single-branch --branch my-ardia https://github.com/IndexedInflation/ardia.git "$base/src"
   git -C "$base/src" sparse-checkout set --no-cone '/*' '!/apps/site/' '!/apps/videos/' '!/apps/iphone/' '!/apps/android/'
-fi
-if [ ! -x "$base/bin/sccache" ]; then
-  name="sccache-v$sccache-aarch64-apple-darwin"
-  place="$(mktemp -d)"
-  trap 'rm -rf "$place"' EXIT
-  for file in "$name.tar.gz" "$name.tar.gz.sha256"; do
-    curl -fsSL --retry 3 -o "$place/$file" "https://github.com/mozilla/sccache/releases/download/v$sccache/$file"
-  done
-  [ "$(shasum -a 256 "$place/$name.tar.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$place/$name.tar.gz.sha256")" ]
-  tar -xzf "$place/$name.tar.gz" -C "$place"
-  cp "$place/$name/sccache" "$base/bin/sccache"
 fi
 cat > "$base/run.sh" <<'RUN'
 #!/usr/bin/env bash
@@ -47,8 +35,7 @@ cat > "$agent" <<PLIST
 <key>StartInterval</key><integer>600</integer>
 <key>RunAtLoad</key><true/>
 <key>Nice</key><integer>10</integer>
-<key>ProcessType</key><string>Standard</string>
-<key>LowPriorityIO</key><true/>
+<key>ProcessType</key><string>Interactive</string>
 <key>StandardOutPath</key><string>$base/log.txt</string>
 <key>StandardErrorPath</key><string>$base/log.txt</string>
 </dict></plist>

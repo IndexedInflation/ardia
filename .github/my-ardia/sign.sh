@@ -19,7 +19,8 @@ security list-keychains -d user -s "$keychain" $kept
 identity="$(security find-identity "$keychain" | awk '/^ *1\)/ { print $2; exit }')"
 [ -n "$identity" ]
 umask 022
-ditto -x -k "$zip" "$work/app"
+mkdir "$work/app"
+if [ -d "$zip" ]; then cp -cR "$zip" "$work/app/Ardia.app"; else ditto -x -k "$zip" "$work/app"; fi
 app="$work/app/Ardia.app"
 [ -s "$changes" ] || echo '{"tag":null,"builds":[]}' > "$changes"
 cp "$changes" "$app/Contents/Resources/ArdiaChanges.json"
@@ -28,14 +29,24 @@ SIGN_UPDATE_OUT="$work/sign_update" "$here/finish.sh" "$app" "$VERSION" "$BUILD"
   "$identity" "$here/../../crates/ardia-app/resources/Ardia.entitlements"
 security list-keychains -d user -s $kept
 mkdir -p "$out"
+without=(env -u CERTIFICATE -u CERTIFICATE_PASSWORD -u UPDATE_KEY)
+trying="" smaller=""
+if [ -n "${TRY:-}" ]; then
+  mkdir "$work/try"
+  cp -cR "$app" "$work/try/Ardia.app"
+  "${without[@]}" "$here/try.sh" "$work/try/Ardia.app" "$BUILD" &
+  trying=$!
+fi
+if [ -d "${EARLIER:-}" ]; then
+  "${without[@]}" "$here/deltas.sh" "$app" "$out" "$work" "$EARLIER" "$(du -sk "$app" | awk '{ print int($1 * 1024 / 2) }')" &
+  smaller=$!
+fi
 ditto -c -k --keepParent "$app" "$out/Ardia.zip"
+[ -z "$smaller" ] || wait "$smaller"
+[ -z "$trying" ] || wait "$trying" || exit 22
 signed="$("$work/sign_update" --ed-key-file "$work/update.key" "$out/Ardia.zip")"
 signature="$(sed -E 's/.*edSignature="([^"]+)".*/\1/' <<<"$signed")"
 "$work/sign_update" --verify --ed-key-file "$work/update.key" "$out/Ardia.zip" "$signature"
-if [ -d "${EARLIER:-}" ]; then
-  env -u CERTIFICATE -u CERTIFICATE_PASSWORD -u UPDATE_KEY \
-    "$here/deltas.sh" "$app" "$out" "$work" "$EARLIER" "$(stat -f %z "$out/Ardia.zip")"
-fi
 : > "$work/deltas"
 for delta in "$out"/*.delta; do
   [ -f "$delta" ] || continue
