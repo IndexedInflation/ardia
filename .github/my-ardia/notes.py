@@ -137,7 +137,7 @@ def main(earlier, out):
         now = os.environ.get("TAG") or newest(tags)
         last = before and before.get("tag")
         new = between(tags, last, now)
-        log = git(".", "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{upstream}..{mine}").stdout
+        log = git(".", "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{upstream}..{mine}", "--", ".", ":!.github").stdout
         after = add(
             before,
             build=os.environ["BUILD"],
