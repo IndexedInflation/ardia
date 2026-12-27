@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "generatedAt": "2026-12-27T22:52:08.871Z",
+ "defaultBranch": "my-ardia",
+ "mainSha": "93989db2a6c99e2bbf8adc3d4a57c02f56b9ab34",
+ "autoMergeAllowed": false,
+ "prs": [],
+ "actions": [
+  {
+   "action": "build-windows-app"
+  }
+ ],
+ "state": {
+  "stalled": {},
+  "jsonTried": {},
+  "visualByHead": {},
+  "uiSurfaceByHead": {},
+  "examinedRuns": [],
+  "windowsAppBuildAt": "2026-12-27T22:52:08.871Z",
+  "reads": {}
+ }
+}
