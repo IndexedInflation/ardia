@@ -1,4 +1,5 @@
-import json, pathlib, sys, unittest
+import contextlib, io, json, os, pathlib, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import appcast, notes
@@ -116,6 +117,20 @@ class Building(unittest.TestCase):
         self.assertTrue(notes.same("Windows can stay behind others.", "Windows can stay behind others, and open anywhere."))
         self.assertFalse(notes.same("Pages open sooner.", "Pages open sooner, on slow computers."))
         self.assertFalse(notes.same("Open a tab from here.", "Open a tab from here twice."))
+
+    def test_an_update_with_nothing_to_list_still_says_so(self):
+        first = self.build(None, releases=[], mine=[])["builds"][0]
+        self.assertEqual(first["changes"], [notes.QUIET])
+        self.assertNotIn(notes.QUIET, self.build(None)["builds"][0]["changes"])
+
+    def test_a_list_that_cannot_be_made_still_says_something(self):
+        given = {"BUILD": "3", "VERSION": "0.2.54-nightly.1"}
+        with tempfile.TemporaryDirectory() as place, mock.patch.dict(os.environ, given, clear=True):
+            out = pathlib.Path(place, "changes.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                notes.main(str(out.with_name("none.json")), str(out))
+            after = json.loads(out.read_text())
+        self.assertEqual([(entry["build"], entry["changes"]) for entry in after["builds"]], [("3", [notes.UNLISTED])])
 
     def test_history_does_not_grow_forever(self):
         before = None
