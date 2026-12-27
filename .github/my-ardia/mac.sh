@@ -23,6 +23,22 @@ halt() {
   for child in $(pgrep -P "$1"); do halt "$child"; kill "$child" 2>/dev/null; done
 }
 
+family() { local child; for child in $(pgrep -P "$1"); do echo "$child"; family "$child"; done; }
+idle() { ioreg -c IOHIDSystem -d 4 | awk '/HIDIdleTime/ { print int($NF / 1e9); exit }'; }
+
+gently() {
+  local flag process
+  while :; do
+    flag=-b
+    [ "$(idle)" -ge 300 ] && flag=-B
+    for process in $(ps -o pid=,comm= -p "$(family "$1" | paste -sd, -)" |
+      awk '{ pid = $1; sub(/.*\//, ""); if ($NF ~ /^(cargo|rustc|cc|clang|ld|BinaryDelta|ditto)$/) print pid }'); do
+      taskpolicy "$flag" -p "$process"
+    done 2>/dev/null
+    sleep 10
+  done
+}
+
 lock="$base/lock"
 /usr/bin/shlock -f "$lock" -p $$ || exit 0
 watcher=""
@@ -34,6 +50,7 @@ finish() {
 }
 trap finish EXIT
 trap 'exit 1' TERM INT
+gently $$ &
 
 trim() {
   local size

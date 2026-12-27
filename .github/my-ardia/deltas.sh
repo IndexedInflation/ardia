@@ -9,7 +9,7 @@ if [[ "$using" =~ ^[0-9]+$ ]] && [ ! -f "$earlier/$using.zip" ]; then
   mkdir "$work/$using.tree"
   if cp -cR "$installed" "$work/$using.tree/Ardia.app" && codesign --verify --deep --strict "$work/$using.tree/Ardia.app"; then
     touch "$work/$using.tree/.preunpacked" "$work/$using.zip"
-    SPARKLE_BIN="$tools" "$PWD/scripts/release/sparkle-delta.sh" "$work" "$app" "$size" "$using" &
+    SPARKLE_BIN="$tools" "$PWD/scripts/release/sparkle-delta.sh" "$work" "$app" "$size" "$using"
   else
     rm -rf "$work/$using.tree"
   fi
@@ -18,9 +18,8 @@ for zip in "$earlier"/*.zip; do
   build="$(basename "$zip" .zip)"
   [[ "$build" =~ ^[0-9]+$ ]] || continue
   ln "$zip" "$work/$build.zip" 2>/dev/null || cp -c "$zip" "$work/$build.zip" || continue
-  SPARKLE_BIN="$tools" "$PWD/scripts/release/sparkle-delta.sh" "$work" "$app" "$size" "$build" &
+  SPARKLE_BIN="$tools" "$PWD/scripts/release/sparkle-delta.sh" "$work" "$app" "$size" "$build"
 done
-wait
 for result in "$work"/*.result; do
   [ -f "$result" ] || continue
   read -r state name bytes < "$result"
