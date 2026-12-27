@@ -2,7 +2,7 @@ mod card;
 mod dialog;
 mod notes;
 
-pub use card::card;
+pub use card::UpdateList;
 pub use dialog::overlay;
 pub use notes::{Build, Change, Kind, Notes, parse, since};
 

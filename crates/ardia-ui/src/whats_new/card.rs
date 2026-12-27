@@ -4,13 +4,14 @@ use ardia_state::WindowId;
 use ardia_theme::layout::panel;
 use ardia_theme::tokens::{popover_width, space};
 use gpui::{
-    AnyView, App, Context, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*,
+    Anchor, AnyElement, App, ElementId, IntoElement, MouseDownEvent, ParentElement, RenderOnce,
+    Styled, Window, anchored, deferred, div, prelude::*,
 };
 
 use super::{Notes, SEE_EVERY_CHANGE, bullet, bullet_note, notes::plus_more, open_every_change};
 use crate::host::UiHost;
 use crate::look::Palette;
-use crate::primitives::controls::inset_popover;
+use crate::primitives::controls::{PagePanel, inset_popover};
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::ListRow;
 use crate::primitives::tokens::typography::TextRole;
@@ -23,12 +24,35 @@ const LINES: usize = 3;
 const AROUND: f32 = 260.0;
 const CHANGE: f32 = 66.0;
 
-struct UpdateCard {
-    notes: Arc<Notes>,
-    host: Arc<dyn UiHost>,
-    window: WindowId,
-    p: Palette,
+#[derive(Clone, Copy, Default)]
+struct Pointer {
+    on_button: bool,
+    on_gap: bool,
+    on_list: bool,
     closed: bool,
+}
+
+impl Pointer {
+    fn near(self) -> bool {
+        self.on_button || self.on_gap || self.on_list
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Button,
+    Gap,
+    List,
+}
+
+/// The update button with its list of changes, which opens in one place above the button.
+#[derive(IntoElement)]
+pub struct UpdateList {
+    pub button: AnyElement,
+    pub notes: Arc<Notes>,
+    pub host: Arc<dyn UiHost>,
+    pub window: WindowId,
+    pub p: Palette,
 }
 
 fn fitting(window_height: f32) -> usize {
@@ -43,22 +67,21 @@ fn heading(host: &dyn UiHost) -> &'static str {
     }
 }
 
-impl Render for UpdateCard {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.closed {
-            return div();
-        }
-        let p = &self.p;
-        let (shown, more) = self
-            .notes
-            .shortened(fitting(crate::scale::points(window.viewport_size().height)));
+impl UpdateList {
+    fn panel(&self, window_height: f32) -> PagePanel {
+        // Solid, because a freshly opened see-through panel can show a pale edge.
+        let p = &Palette {
+            glass: false,
+            ..self.p
+        };
+        let (shown, more) = self.notes.shortened(fitting(window_height));
         let when = crate::live::ago(
             self.notes.at.saturating_mul(1000),
             ardia_state::store::now_ms(),
         );
         let text = p.text;
         let (host, window) = (Arc::clone(&self.host), self.window.clone());
-        let panel = inset_popover("update-card", p, popover_width::L)
+        inset_popover("update-card", p, popover_width::L)
             .debug_selector(|| "update-card".into())
             .pb(px(panel::ROW_INSET))
             .child(
@@ -110,35 +133,64 @@ impl Render for UpdateCard {
                         )
                         .child(icon(Icon::ArrowUpRight, panel::ICON_SIZE, p.text_tertiary)),
                 ),
-            );
-        div().pb(px(space::XXL)).child(
-            div()
-                .on_mouse_down_out(cx.listener(|card, _, _, cx| {
-                    card.closed = true;
-                    cx.notify();
-                }))
-                .child(panel),
-        )
+            )
     }
 }
 
-pub fn card(
-    notes: Arc<Notes>,
-    host: Arc<dyn UiHost>,
-    window: WindowId,
-    p: &Palette,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let p = *p;
-    move |_, cx| {
-        let (notes, host, window) = (Arc::clone(&notes), Arc::clone(&host), window.clone());
-        cx.new(|_| UpdateCard {
-            notes,
-            host,
-            window,
-            p,
-            closed: false,
-        })
-        .into()
+impl RenderOnce for UpdateList {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key = ElementId::Name(format!("update-list:{}", self.window.as_str()).into());
+        let pointer = window.use_keyed_state(key, cx, |_, _| Pointer::default());
+        let at = *pointer.read(cx);
+        let height = crate::scale::points(window.viewport_size().height);
+        let list = (at.near() && !at.closed).then(|| self.panel(height));
+        let over = |part: Part| {
+            let pointer = pointer.clone();
+            move |hovered: &bool, _: &mut Window, cx: &mut App| {
+                pointer.update(cx, |at, cx| {
+                    match part {
+                        Part::Button => at.on_button = *hovered,
+                        Part::Gap => at.on_gap = *hovered,
+                        Part::List => at.on_list = *hovered,
+                    }
+                    at.closed &= at.near();
+                    cx.notify();
+                });
+            }
+        };
+        let close = {
+            let pointer = pointer.clone();
+            move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+                pointer.update(cx, |at, cx| {
+                    at.closed = true;
+                    cx.notify();
+                });
+            }
+        };
+        div()
+            .id("update-list-button")
+            .size_full()
+            .on_hover(over(Part::Button))
+            .child(self.button)
+            .children(list.map(|panel| {
+                div().absolute().top_0().left_0().child(deferred(
+                    anchored()
+                        .anchor(Anchor::BottomLeft)
+                        .snap_to_window_with_margin(px(space::M))
+                        .child(
+                            div()
+                                // The panel hides what is under it, so it reports its own hovering.
+                                .child(panel.on_hover(over(Part::List)).on_mouse_down_out(close))
+                                // Lets the pointer cross from the button to the panel.
+                                .child(
+                                    div()
+                                        .id("update-list-gap")
+                                        .h(px(space::M))
+                                        .on_hover(over(Part::Gap)),
+                                ),
+                        ),
+                ))
+            }))
     }
 }
 

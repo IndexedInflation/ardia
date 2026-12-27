@@ -4,7 +4,8 @@ use std::time::Duration;
 use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
 
 use super::support::{Browser, settle};
-use crate::host::{PendingUpdate, UiHost};
+use crate::host::{PendingUpdate, UiHost, UpdateCommand};
+use crate::mock::HostCall;
 use crate::sidebar::motion_clock;
 use crate::whats_new::{EVERY_CHANGE, Notes, parse, since};
 
@@ -92,4 +93,44 @@ fn escape_closes_the_changes(cx: &mut TestAppContext) {
     frames(&browser, cx);
     assert!(browser.bounds(cx, "whats-new").is_none());
     assert!(EVERY_CHANGE.starts_with("https://"));
+}
+
+#[gpui::test]
+fn the_list_stays_in_one_place_above_the_button(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let tab = browser.new_tab(cx, "");
+    browser.activate_tab(cx, &tab);
+    settle(&browser, cx);
+    browser
+        .host
+        .stage(|staged| staged.update_notes = Some(notes()));
+    browser
+        .host
+        .set_pending_update(Some(PendingUpdate::ready("0.2.54 Nightly 3")));
+    browser.redraw(cx);
+    let button = browser.bounds(cx, "ntp-update").expect("the button");
+    let mut visual = browser.visual(cx);
+    let mut shown_at = |to| {
+        visual.simulate_mouse_move(to, None, Modifiers::none());
+        visual.executor().advance_clock(Duration::from_millis(1));
+        visual.run_until_parked();
+        visual.debug_bounds("update-card")
+    };
+    let away = point(button.right() + px(600.), button.top());
+    let inset = point(px(3.), px(3.));
+    let first = shown_at(button.origin + inset).expect("the list");
+    assert_eq!(first.left(), button.left(), "it lines up with the button");
+    assert!(shown_at(away).is_none(), "moving away closes it at once");
+    let second = shown_at(button.bottom_right() - inset).expect("the list again");
+    assert_eq!(first, second, "it opens in the same place every time");
+    assert_eq!(shown_at(second.center()), Some(second), "it can be hovered");
+    assert!(shown_at(away).is_none());
+    shown_at(button.center()).expect("the list once more");
+    visual.simulate_click(button.center(), Modifiers::none());
+    visual.run_until_parked();
+    let calls = browser.host.calls();
+    assert!(
+        calls.contains(&HostCall::Update(UpdateCommand::Install)),
+        "the button still installs with the list open"
+    );
 }

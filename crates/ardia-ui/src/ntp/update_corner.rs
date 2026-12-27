@@ -14,7 +14,6 @@ pub const GLYPH: f32 = 16.0;
 const RING_RADIUS: f32 = 14.0;
 const RING_WIDTH: f32 = 1.5;
 const TRACK_OPACITY: f32 = 0.22;
-const CARD_DELAY: std::time::Duration = std::time::Duration::ZERO;
 const LUCIDE: &str = "xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
 const CIRCLE_ARROW_UP: &str =
     "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 12-4-4-4 4\"/><path d=\"M12 16V8\"/>";
@@ -61,6 +60,7 @@ pub fn update_corner(c: &Chrome) -> Option<AnyElement> {
     let busy = update.in_progress();
     let host = c.host.clone();
     let rest = c.p.control;
+    let notes = c.host.update_notes();
     let button = IconButton::toolbar_surface_on(
         div(),
         "ntp-update",
@@ -75,9 +75,6 @@ pub fn update_corner(c: &Chrome) -> Option<AnyElement> {
         },
     )
     .debug_selector(|| "ntp-update".into())
-    .absolute()
-    .left(px(INSET))
-    .bottom(px(INSET - GLYPH_DROP + (PALETTE - SIDE) / 2.0))
     .bg(rest)
     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     .on_click(move |_, _, cx| {
@@ -87,24 +84,35 @@ pub fn update_corner(c: &Chrome) -> Option<AnyElement> {
         }
     })
     .when(!busy, |this| this.cursor_pointer())
-    .map(|this| match c.host.update_notes() {
-        Some(notes) => {
-            this.tooltip_show_delay(CARD_DELAY)
-                .hoverable_tooltip(crate::whats_new::card(
-                    notes,
-                    c.host.clone(),
-                    c.window.id.clone(),
-                    c.p,
-                ))
-        }
-        None => this.tooltip(tooltip(tip(&update).into(), c.p)),
+    .when(notes.is_none(), |this| {
+        this.tooltip(tooltip(tip(&update).into(), c.p))
     })
     .when(busy, |this| this.child(ring(&update, c.p.text)))
     .child(glyph(
         if busy { DOWNLOAD } else { CIRCLE_ARROW_UP },
         c.p.text,
     ));
-    Some(button.into_any_element())
+    let button = button.into_any_element();
+    let inside = match notes {
+        Some(notes) => crate::whats_new::UpdateList {
+            button,
+            notes,
+            host: c.host.clone(),
+            window: c.window.id.clone(),
+            p: *c.p,
+        }
+        .into_any_element(),
+        None => button,
+    };
+    Some(
+        div()
+            .absolute()
+            .left(px(INSET))
+            .bottom(px(INSET - GLYPH_DROP + (PALETTE - SIDE) / 2.0))
+            .size(px(SIDE))
+            .child(inside)
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
