@@ -43,7 +43,7 @@ fn hovering_the_round_button_shows_what_the_update_changes(cx: &mut TestAppConte
     assert!(browser.bounds(cx, "update-card").is_none());
     let mut visual = browser.visual(cx);
     visual.simulate_mouse_move(button.center(), None, Modifiers::none());
-    visual.executor().advance_clock(Duration::from_millis(250));
+    visual.executor().advance_clock(Duration::from_millis(1));
     visual.run_until_parked();
     let card = visual.debug_bounds("update-card").expect("the card");
     let window = visual.update(|window, _| window.viewport_size());

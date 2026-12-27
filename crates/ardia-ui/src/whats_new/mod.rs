@@ -30,17 +30,21 @@ fn open_every_change(host: &dyn UiHost, window: &WindowId) {
     });
 }
 
+fn told(change: &Change) -> String {
+    if change.text.is_empty() {
+        change.title.clone()
+    } else {
+        format!("{}\n{}", change.title, change.text)
+    }
+}
+
 fn bullet(change: &Change, lines: Option<usize>, p: &Palette) -> impl IntoElement + use<> {
     let bold = HighlightStyle {
         color: Some(p.text),
         font_weight: Some(FontWeight::SEMIBOLD),
         ..HighlightStyle::default()
     };
-    let line = if change.text.is_empty() {
-        change.title.clone()
-    } else {
-        format!("{} {}", change.title, change.text)
-    };
+    let line = told(change);
     let marker = div()
         .flex_none()
         .h(px(line_height::PROSE_SMALL))
@@ -71,4 +75,20 @@ fn row(p: &Palette) -> gpui::Div {
         .text_size(px(type_size::small()))
         .line_height(px(line_height::PROSE_SMALL))
         .text_color(p.text_secondary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Change, Kind, told};
+
+    #[test]
+    fn a_description_starts_under_its_title() {
+        let change = |text: &str| Change {
+            kind: Kind::Fixed,
+            title: "Title.".into(),
+            text: text.into(),
+        };
+        assert_eq!(told(&change("Why.")), "Title.\nWhy.");
+        assert_eq!(told(&change("")), "Title.");
+    }
 }

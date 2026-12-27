@@ -82,7 +82,7 @@ impl Render for UpdateCard {
                 div()
                     .px(px(panel::INSET))
                     .pt(px(space::L))
-                    .pb(px(space::ML))
+                    .pb(px(space::XS))
                     .flex()
                     .flex_col()
                     .gap(px(space::M))

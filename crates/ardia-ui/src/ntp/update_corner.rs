@@ -14,7 +14,7 @@ pub const GLYPH: f32 = 16.0;
 const RING_RADIUS: f32 = 14.0;
 const RING_WIDTH: f32 = 1.5;
 const TRACK_OPACITY: f32 = 0.22;
-const CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+const CARD_DELAY: std::time::Duration = std::time::Duration::ZERO;
 const LUCIDE: &str = "xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
 const CIRCLE_ARROW_UP: &str =
     "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 12-4-4-4 4\"/><path d=\"M12 16V8\"/>";
