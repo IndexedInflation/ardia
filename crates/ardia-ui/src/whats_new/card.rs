@@ -10,7 +10,7 @@ use gpui::{
 use super::{Notes, SEE_EVERY_CHANGE, bullet, bullet_note, notes::plus_more, open_every_change};
 use crate::host::UiHost;
 use crate::look::Palette;
-use crate::primitives::controls::{inset_popover, separator};
+use crate::primitives::controls::inset_popover;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::list::ListRow;
 use crate::primitives::tokens::typography::TextRole;
@@ -28,6 +28,7 @@ struct UpdateCard {
     host: Arc<dyn UiHost>,
     window: WindowId,
     p: Palette,
+    closed: bool,
 }
 
 fn fitting(window_height: f32) -> usize {
@@ -43,7 +44,10 @@ fn heading(host: &dyn UiHost) -> &'static str {
 }
 
 impl Render for UpdateCard {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.closed {
+            return div();
+        }
         let p = &self.p;
         let (shown, more) = self
             .notes
@@ -89,7 +93,6 @@ impl Render for UpdateCard {
                     .children(shown.iter().map(|change| bullet(change, Some(LINES), p)))
                     .children(plus_more(more).map(|line| bullet_note(line, p))),
             )
-            .child(separator(p))
             .child(
                 div().px(px(panel::ROW_INSET)).child(
                     ListRow::new("update-card-all", p)
@@ -108,7 +111,14 @@ impl Render for UpdateCard {
                         .child(icon(Icon::ArrowUpRight, panel::ICON_SIZE, p.text_tertiary)),
                 ),
             );
-        div().pb(px(space::XXL)).child(panel)
+        div().pb(px(space::XXL)).child(
+            div()
+                .on_mouse_down_out(cx.listener(|card, _, _, cx| {
+                    card.closed = true;
+                    cx.notify();
+                }))
+                .child(panel),
+        )
     }
 }
 
@@ -126,6 +136,7 @@ pub fn card(
             host,
             window,
             p,
+            closed: false,
         })
         .into()
     }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Modifiers, TestAppContext, px};
+use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
 
 use super::support::{Browser, settle};
 use crate::host::{PendingUpdate, UiHost};
@@ -49,6 +49,16 @@ fn hovering_the_round_button_shows_what_the_update_changes(cx: &mut TestAppConte
     let window = visual.update(|window, _| window.viewport_size());
     assert!(card.left() >= px(0.) && card.right() <= window.width);
     assert!(card.top() >= px(0.) && card.bottom() <= button.top());
+    let elsewhere = point(window.width * 0.8, window.height * 0.5);
+    visual.simulate_mouse_down(card.center(), MouseButton::Left, Modifiers::none());
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("update-card").is_some());
+    visual.simulate_mouse_down(elsewhere, MouseButton::Left, Modifiers::none());
+    visual.run_until_parked();
+    assert!(
+        visual.debug_bounds("update-card").is_none(),
+        "a click elsewhere closes it"
+    );
 }
 
 #[gpui::test]
