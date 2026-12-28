@@ -8,7 +8,7 @@ UBO_VERSION="1.77.4-5"
 UBO_ASSET_ID="850907705"
 UBO_SHA256="68c7014112b227071e2c754e3fe840d6f6c224b487584227abd6e2a4aba749da"
 UBO_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyqQYDhKkM6NlQjOgb11DpHQHsqvK4IMPDIDhvmR47JDGOrf/UyI6+wmx9MfMuqzUBFigip+57UUr+mWoWtI4eNga1zKb8wEphTDmm0Oo0NHInSlN5t8FmUEPjJ0WVf+CiwA3ucf32OAe+1akOLtMAgHqe4jax7k/b69miKDz3gvi7lEPmP+H4XDoQ3dOSgEHyjyP4Nf7QgPPrvK2zkB+8q17T0w2bTApETDDkr45K563pxBqb7i9JmYPP+sXQEB8qDevA5BlPAYBAINFZPOO+SOPpMUguOSA/eb1mjNcfLMGwJs1Zn5ejxqT3RgceqjrN86AgpQvCVeqFtcal/LZFwIDAQAB"
-UBO_PATCH="54"
+UBO_PATCH="55"
 ubo="$vendor/ubo"
 stamp="$UBO_VERSION-$UBO_PATCH"
 py="$(command -v python3 || command -v python)"
@@ -279,6 +279,40 @@ patch("js/static-net-filtering.js",
       """    const extra = Math.min(filterData.length >>> 1, FILTER_DATA_PAGE_SIZE * 16);
     const capacity = len + extra < 0x7fff0000 ? Math.max(len, filterData.length + extra) : len;
     const newLen = roundToFilterDataPageSize(capacity);""")
+patch("js/cachestorage.js",
+      """            try {
+                const serializedbin = {};
+                const promises = [];
+                for ( const key of keys ) {
+                    promises.push(compress(serializedbin, key, rawbin[key]));
+                }
+                await Promise.all(promises);
+                await Promise.all([
+                    cacheAPIs[fastCache].set(rawbin, serializedbin),
+                    extensionStorage.set(serializedbin),
+                ]);
+            } catch(reason) {""",
+      """            try {
+                const idbOnly = fastCache === 'indexedDB';
+                const extKeys = [];
+                for ( const key of keys ) {
+                    if ( idbOnly && /^cache\\/(compiled|selfie)\\//.test(key) ) { continue; }
+                    extKeys.push(key);
+                }
+                const serializedbin = {};
+                if ( extKeys.length !== 0 ) {
+                    const promises = [];
+                    for ( const key of extKeys ) {
+                        promises.push(compress(serializedbin, key, rawbin[key]));
+                    }
+                    await Promise.all(promises);
+                }
+                const writes = [ cacheAPIs[fastCache].set(rawbin, serializedbin) ];
+                if ( extKeys.length !== 0 ) {
+                    writes.push(extensionStorage.set(serializedbin));
+                }
+                await Promise.all(writes);
+            } catch(reason) {""")
 patch("js/about.js",
       "    dom.text('#aboutNameVer', `${appData.name} ${appData.version} (Helium)`);\n",
       "    dom.text('#aboutNameVer', appData.name + ' ' + appData.version);\n")
