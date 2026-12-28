@@ -881,6 +881,11 @@ if [[ -n "$cargo_pid" ]]; then
   stage_binary
 fi
 
+if [[ $release -eq 1 && $dry -eq 0 ]]; then
+  say "stripping local symbols from $contents/MacOS/ardia"
+  strip -x "$contents/MacOS/ardia"
+fi
+
 if [[ $dry -eq 1 ]] || ! otool -l "$contents/MacOS/ardia" | grep "@executable_path/../Frameworks" >/dev/null; then
   run install_name_tool -add_rpath "@executable_path/../Frameworks" "$contents/MacOS/ardia"
 fi
