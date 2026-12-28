@@ -226,11 +226,16 @@ pub fn send_daily_ping(
     }
 }
 
+pub const ENABLED: bool = false;
+
 pub fn start_daily(
     client: std::sync::Arc<Client>,
     existing_install: bool,
     channel: impl Fn() -> Option<&'static str> + Send + 'static,
 ) {
+    if !ENABLED {
+        return;
+    }
     let scope = crate::scope::Carried::here();
     let _ = std::thread::Builder::new()
         .name("ardia-telemetry-daily".into())

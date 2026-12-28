@@ -145,9 +145,12 @@ pub fn start(data_dir: &Path, scratch: bool, has_saved_session: bool) {
     share_native_consent();
     ardia_telemetry::crash::install_panic_hook();
     if let Some(client) = ardia_telemetry::client() {
-        let existing = existing_install_for_daily(data_dir, has_saved_session);
-        let channel = crate::updater::channel_for_reports();
-        ardia_telemetry::daily::start_daily(client.clone(), existing, channel);
+        const DAILY_PING: bool = false;
+        if DAILY_PING {
+            let existing = existing_install_for_daily(data_dir, has_saved_session);
+            let channel = crate::updater::channel_for_reports();
+            ardia_telemetry::daily::start_daily(client.clone(), existing, channel);
+        }
         client.every(
             ardia_telemetry::HOUR,
             Some(ardia_telemetry::HOUR),
