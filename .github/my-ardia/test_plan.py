@@ -135,6 +135,23 @@ class Choice(unittest.TestCase):
 
 
 class Retries(unittest.TestCase):
+    def test_no_retry_can_remove_tab_reordering(self):
+        commits = ["x", plan.TAB_REORDER, "y"]
+        for step in self.steps(12, commits, [plan.TAB_REORDER]):
+            if step:
+                self.assertNotIn(plan.TAB_REORDER, step[1])
+        with self.assertRaisesRegex(RuntimeError, "dropped tab reordering"):
+            plan.require_reorder(".", [plan.TAB_REORDER])
+
+    def test_missing_app_feature_blocks_release(self):
+        with tempfile.TemporaryDirectory() as repo:
+            manifest = pathlib.Path(repo, "crates/ardia-app/Cargo.toml")
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text("[features]\nbin = []\n")
+            with self.assertRaisesRegex(RuntimeError, "Cargo.toml"):
+                plan.require_reorder(repo, [])
+
+
     def steps(self, count, *rest):
         return [plan.attempt(failed, *rest) for failed in range(count)]
 

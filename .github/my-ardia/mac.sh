@@ -115,8 +115,8 @@ interface_passes() {
   local plain="$CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"
   export CARGO_TARGET_DIR="$test" CARGO_PROFILE_DEV_DEBUG=0
   RUSTC_BOOTSTRAP=1 CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="$plain -Zunstable-options --jobs-frontend=8" \
-    cargo test -p ardia-ui --lib -- update_ whats_new ||
-    cargo test -p ardia-ui --lib -- update_ whats_new
+    cargo test -p ardia-ui --features ardia-state/reorder-only --lib -- update_ whats_new reorder_only_moves pausing_over_another strip_drag:: strip_motion:: ||
+    cargo test -p ardia-ui --features ardia-state/reorder-only --lib -- update_ whats_new reorder_only_moves pausing_over_another strip_drag:: strip_motion::
 }
 
 build() {

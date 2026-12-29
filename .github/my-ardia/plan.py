@@ -1,6 +1,7 @@
 import json, os, pathlib, re, subprocess, sys, tempfile, time
 
 UPSTREAM = "https://github.com/ardia-browser/ardia.git"
+TAB_REORDER = "40fef9e19e5263a8334e69566cd8c4f9be4248a4"
 SINGLE_TRIES = 6
 RESUMES = 12
 ONCE_A = 20 * 3600
@@ -58,6 +59,8 @@ def touching(repo, commits, files):
 def attempt(failed, commits, clashing):
     order = [*clashing, *(commit for commit in reversed(commits) if commit not in clashing)]
     steps = [("mine", []), ("ardia" if clashing else "mine", [])]
+    order = [commit for commit in order if commit != TAB_REORDER]
+    commits = [commit for commit in commits if commit != TAB_REORDER]
     steps += [("mine", [commit]) for commit in order[:SINGLE_TRIES]]
     if len(commits) > 1:
         steps.append(("mine", commits))
@@ -235,11 +238,36 @@ def resume():
                 handle.write("resumed=true\n")
 
 
+def require_reorder(repo, left):
+    if TAB_REORDER in left:
+        raise RuntimeError("Update dropped tab reordering")
+    manifest = pathlib.Path(repo, "crates/ardia-app/Cargo.toml").read_text()
+    if not re.search(r'^bin\s*=\s*\[[^\]]*"ardia-state/reorder-only"', manifest, re.M):
+        raise RuntimeError("Tab reordering is missing from the app binary in Cargo.toml")
+    required = {
+        "crates/ardia-state/src/groups.rs": ['REORDER_ONLY: bool = cfg!(feature = "reorder-only")'],
+        "crates/ardia-state/src/actions/mod.rs": ["groups::REORDER_ONLY"],
+        "crates/ardia-ui/src/sidebar/tab_strip.rs": [".shifted(offset)"],
+        "crates/ardia-ui/src/sidebar/strip_drag.rs": ["ordinary_drag_only_reorders_even_after_a_long_pause"],
+        "crates/ardia-ui/src/tests/tab_hold.rs": ["reorder_only_moves_sidebar_tabs_without_a_group_preview"],
+        "crates/ardia-ui/src/tests/strip_groups.rs": ["pausing_over_another_tab_reorders_without_grouping"],
+        "crates/ardia-ui/src/tests/command_routes.rs": [
+            "reorder_only_moves_option_shift_click_beside_the_active_tab",
+            "reorder_only_moves_selected_tabs_together_and_keeps_them_independent",
+        ],
+    }
+    for name, markers in required.items():
+        source = pathlib.Path(repo, name).read_text()
+        if any(marker not in source for marker in markers):
+            raise RuntimeError(f"Update lost tab reordering in {name}")
+
+
 def join():
     mine, upstream, skipped, rule = sys.argv[2:6]
     if not known(".", upstream):
         git(".", "fetch", "-q", "--no-tags", UPSTREAM, upstream)
     left = combine(".", mine, upstream, skipped.split(), rule)
+    require_reorder(".", left)
     names = [git(".", "show", "-s", "--format=%s", commit).stdout.strip() for commit in left]
     print("left out:", names or "nothing")
     with open(os.environ["GITHUB_OUTPUT"], "a") as handle:

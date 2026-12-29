@@ -181,7 +181,7 @@ jobs:
       - id: ready
         run: echo yes=true >> "$GITHUB_OUTPUT"
       - run: node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs
-      - run: cargo test -p ardia-ui --lib -- update_ whats_new
+      - run: cargo test -p ardia-ui --features ardia-state/reorder-only --lib -- update_ whats_new reorder_only_moves pausing_over_another strip_drag:: strip_motion::
       - if: always() && steps.ready.outputs.yes == 'true'
         run: sccache --show-stats && sccache --stop-server || true
       - if: always() && steps.ready.outputs.yes == 'true'

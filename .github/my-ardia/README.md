@@ -12,6 +12,7 @@ button on the new tab page.
   place, both stay. Where both rewrote the very same lines, his lines stay and the rest of Ardia's update comes
   in. If that fails to build or pass its tests, Ardia's lines are used in just those places, and only then is
   that one commit left out. Keep each feature in its own commit.
+- The desktop tab reordering change is required. Retries keep it, and the merged build must pass the drag and shortcut tests with grouping disabled. A broken merge holds the update until fixed.
 - A build that fails any step is never published, so the installed app keeps working.
 - `ardia-signing` (a GitHub environment) holds the signing keys. Never change `update-key.pub`: installed apps
   only accept updates signed with the matching key. Copies of the keys are in Jake's login Keychain, under
