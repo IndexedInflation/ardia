@@ -54,5 +54,5 @@ for delta in "$out"/*.delta; do
 done
 python3 "$here/appcast.py" "$VERSION" "$BUILD" \
   "https://github.com/IndexedInflation/ardia/releases/download/my-ardia-$BUILD/Ardia.zip" "$changes" "$work/deltas" <<<"$signed" > "$out/appcast.xml"
-printf '{"mine":"%s","upstream":"%s","version":"%s","build":"%s","at":%s}\n' "$MINE" "$UPSTREAM" "$VERSION" "$BUILD" "$(date +%s)" > "$out/source.json"
+printf '{"mine":"%s","upstream":"%s","version":"%s","build":"%s","tree":"%s","rule":"%s","at":%s}\n' "$MINE" "$UPSTREAM" "$VERSION" "$BUILD" "$TREE" "$RULE" "$(date +%s)" > "$out/source.json"
 cp "$changes" "$out/changes.json"

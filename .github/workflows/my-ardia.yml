@@ -83,6 +83,7 @@ jobs:
       version: ${{ steps.merge.outputs.version }}
       build: ${{ steps.merge.outputs.build }}
       left: ${{ steps.merge.outputs.left }}
+      tree: ${{ steps.merge.outputs.tree }}
       ready: ${{ steps.ready.outputs.yes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -181,7 +182,8 @@ jobs:
       - id: ready
         run: echo yes=true >> "$GITHUB_OUTPUT"
       - run: node --no-warnings --test crates/ardia-engine/tests/page_script.test.mjs packages/ardiacore/tests/ubo-*.test.mjs
-      - run: cargo test -p ardia-ui --features ardia-state/reorder-only --lib -- update_ whats_new reorder_only_moves pausing_over_another strip_drag:: strip_motion::
+      - run: |
+          cargo test -p ardia-ui --features ardia-state/reorder-only --lib -- update_ whats_new reorder_only_moves pausing_over_another strip_drag:: strip_motion::
       - if: always() && steps.ready.outputs.yes == 'true'
         run: sccache --show-stats && sccache --stop-server || true
       - if: always() && steps.ready.outputs.yes == 'true'
@@ -250,6 +252,8 @@ jobs:
           BUILD: ${{ needs.build.outputs.build }}
           MINE: ${{ needs.plan.outputs.mine }}
           UPSTREAM: ${{ needs.plan.outputs.upstream }}
+          TREE: ${{ needs.build.outputs.tree }}
+          RULE: ${{ needs.plan.outputs.rule }}
         run: .github/my-ardia/sign.sh in/Ardia.zip out in/changes.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

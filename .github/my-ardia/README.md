@@ -7,6 +7,9 @@ button on the new tab page.
 
 - Ardia releases about twice a day; at most one of those goes out every 20 hours, with everything rolled together. A
   push to this branch goes out straight away.
+- After publication, the next Mac check merges the released upstream history into `my-ardia` only if it can
+  reproduce the exact tested source with every personal commit included. This sync keeps the existing update
+  schedule. GitHub still counts newer changes on Ardia's main branch until they ship.
 - Put new changes on `my-ardia`. Nothing else needs doing.
 - `plan.py` picks the newest Ardia release and merges it, keeping both sides. Where both added lines in one
   place, both stay. Where both rewrote the very same lines, his lines stay and the rest of Ardia's update comes

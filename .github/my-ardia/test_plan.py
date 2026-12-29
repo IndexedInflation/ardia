@@ -2,6 +2,7 @@ import os, pathlib, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import plan
+from unittest.mock import patch
 
 
 def git(repo, *args):
@@ -41,6 +42,55 @@ class Choice(unittest.TestCase):
     def upstream(self, *pairs):
         git(self.repo, "checkout", "-q", "main")
         return self.commit(*pairs)
+
+    def release(self, conflict=False):
+        upstream = self.upstream("a", "released")
+        git(self.repo, "update-ref", "refs/upstream/tag", upstream)
+        git(self.repo, "update-ref", "refs/upstream/main", self.upstream("future", "unreleased"))
+        mine = self.mine("a" if conflict else "custom", "personal")
+        remote = tempfile.TemporaryDirectory()
+        self.addCleanup(remote.cleanup)
+        self.remote = remote.name
+        git(self.remote, "init", "--bare", "-q", "-b", "main")
+        git(self.repo, "remote", "add", "origin", self.remote)
+        git(self.repo, "push", "origin", "mine:my-ardia")
+        self.assertEqual(plan.combine(self.repo, mine, upstream, [], "mine"), [])
+        tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+        git(self.repo, "checkout", "-q", "mine")
+        return dict(mine=mine, upstream=upstream, tree=tree, rule="mine")
+
+    def test_sync_publishes_exactly_the_tested_code_once(self):
+        release = self.release()
+        mine = release["mine"]
+        with patch.object(plan, "require_reorder") as check:
+            self.assertTrue(plan.sync_release(self.repo, mine, release))
+            check.assert_called_once()
+        tip = git(self.remote, "rev-parse", "my-ardia")
+        self.assertTrue(plan.synced(self.repo, tip, release))
+        self.assertFalse(plan.sync_release(self.repo, tip, release))
+        self.assertFalse(plan.contains(self.repo, tip, "refs/upstream/main"))
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), mine)
+        self.assertFalse(plan.synced(self.repo, self.mine("next", "change"), release))
+
+    def test_sync_reproduces_tested_conflict_resolution(self):
+        release = self.release(True)
+        with patch.object(plan, "require_reorder"):
+            self.assertTrue(plan.sync_release(self.repo, release["mine"], release))
+        self.assertEqual(git(self.remote, "show", "my-ardia:a"), "personal")
+        self.assertTrue(plan.synced(self.remote, "my-ardia", release))
+
+    def test_sync_rejects_partial_unreleased_mismatched_and_stale_builds(self):
+        release = self.release()
+        mine = release["mine"]
+        for edits in [dict(tree=""), dict(rule="other"), dict(upstream=git(self.repo, "rev-parse", "main"))]:
+            self.assertFalse(plan.sync_release(self.repo, mine, dict(release, **edits)))
+        with self.assertRaisesRegex(RuntimeError, "differs"):
+            plan.sync_release(self.repo, mine, dict(release, tree="0" * 40))
+        self.assertEqual(git(self.remote, "rev-parse", "my-ardia"), mine)
+        newer = self.mine("next", "change")
+        git(self.repo, "push", "origin", "mine:my-ardia")
+        self.assertFalse(plan.sync_release(self.repo, mine, release))
+        self.assertEqual(git(self.remote, "rev-parse", "my-ardia"), newer)
 
     def test_takes_the_newest_upstream_that_merges(self):
         new = self.upstream("b", "new")

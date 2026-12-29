@@ -140,6 +140,42 @@ def combine(repo, mine, upstream, skipped, rule):
     return left
 
 
+def synced(repo, mine, published):
+    if not published.get("tree"):
+        return False
+    parents_and_tree = git(repo, "show", "-s", "--format=%P %T", mine).stdout.split()
+    return parents_and_tree == [published["mine"], published["upstream"], published["tree"]]
+
+
+def sync_release(repo, mine, published):
+    tree, rule, upstream = published.get("tree"), published.get("rule"), published["upstream"]
+    if published["mine"] != mine or not tree or rule not in ("mine", "ardia"):
+        return False
+    if not re.fullmatch("[0-9a-f]{40}", upstream) or contains(repo, mine, upstream):
+        return False
+    if not all(contains(repo, ref, upstream) for ref in ("refs/upstream/main", "refs/upstream/tag")):
+        return False
+    branch = "refs/heads/my-ardia"
+    if git(repo, "ls-remote", "origin", branch).stdout.split() != [mine, branch]:
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        checkout = os.path.join(folder, "release")
+        git(repo, "worktree", "add", "-q", "--detach", checkout, mine)
+        try:
+            left = combine(checkout, mine, upstream, [], rule)
+            if left or git(checkout, "rev-parse", "HEAD^{tree}").stdout.strip() != tree:
+                raise RuntimeError("Recreated code differs from the published release")
+            require_reorder(checkout, left)
+            git(checkout, "diff", "--quiet", mine, "HEAD", "--", ".github/my-ardia", ".github/workflows/my-ardia.yml")
+        finally:
+            git(repo, "worktree", "remove", "--force", checkout)
+    commit = git(repo, "-c", "user.name=My Ardia", "-c", "user.email=actions@users.noreply.github.com",
+                 "commit-tree", tree, "-p", mine, "-p", upstream, "-m", f"Sync published Ardia update {upstream[:12]}").stdout.strip()
+    git(repo, "push", "origin", f"{commit}:{branch}")
+    print(f"Synced my-ardia to the published build at {upstream}")
+    return True
+
+
 def changed(mine, upstream, published):
     return published is None or (published["mine"], published["upstream"]) != (mine, upstream)
 
@@ -162,6 +198,16 @@ def main():
     if published:
         git(".", "fetch", "-q", "--no-tags", UPSTREAM, published["upstream"], check=False)
     mine = git(".", "rev-parse", "HEAD").stdout.strip()
+    if published and synced(".", mine, published):
+        published["mine"] = mine
+    elif published and sys.argv[1:] == ["--sync"]:
+        try:
+            if sync_release(".", mine, published):
+                with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+                    handle.write("build=false\n")
+                return
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            print(f"Release sync failed ({type(error).__name__}), will retry on the next check")
     upstream, files = choose(".", mine, latest, published and published["upstream"])
     build = changed(mine, upstream, published) or os.environ.get("FORCE") == "true"
     if build and os.environ.get("FORCE") != "true" and rests(mine, published, published and int(published.get("at") or 0), time.time()):
@@ -271,7 +317,8 @@ def join():
     names = [git(".", "show", "-s", "--format=%s", commit).stdout.strip() for commit in left]
     print("left out:", names or "nothing")
     with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
-        handle.write(f"left={json.dumps(names)}\n")
+        tree = "" if left else git(".", "rev-parse", "HEAD^{tree}").stdout.strip()
+        handle.write(f"left={json.dumps(names)}\ntree={tree}\n")
 
 
 if __name__ == "__main__":

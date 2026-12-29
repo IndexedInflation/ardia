@@ -102,7 +102,7 @@ prepare() {
   else
     grep -q 'HTTP 404' "$work/none" || return 1
   fi
-  python3 "$here/plan.py" && rm -f source.json
+  python3 "$here/plan.py" --sync && rm -f source.json
 }
 
 scripts_pass() {
@@ -192,6 +192,7 @@ while :; do
   started=$SECONDS
   say "building $UPSTREAM with $MINE"
   python3 "$here/plan.py" join "$MINE" "$UPSTREAM" "$(told skipped)" "$(told rule)" || { remember "joining"; continue; }
+  export TREE="$(told tree)" RULE="$(told rule)"
   export LEFT="$(told left)" VERSION="$(. ./version.env && echo "$ARDIA_VERSION")" BUILD="$(date -u +%Y%m%d%H%M)"
   lay_out || { say "couldn't lay out the code, trying again later"; exit 0; }
   build || { remember "the build"; continue; }
