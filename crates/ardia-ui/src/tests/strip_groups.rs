@@ -1011,3 +1011,40 @@ fn a_group_with_its_own_icon_shows_that_icon_on_its_strip_chip(cx: &mut TestAppC
         }
     }
 }
+
+#[gpui::test]
+fn pausing_over_another_tab_reorders_without_grouping(cx: &mut TestAppContext) {
+    let browser = top_strip(cx);
+    browser.new_tab(cx, "https://one.test/");
+    browser.new_tab(cx, "https://two.test/");
+    hold_still(&browser, cx);
+    let mut expected = order(&browser);
+    let start = browser
+        .drawn(cx, id_selector("strip-tab", expected[0].as_str()))
+        .center();
+    let end = browser
+        .drawn(cx, id_selector("strip-tab", expected[1].as_str()))
+        .center();
+    expected.swap(0, 1);
+    cx.executor().advance_clock(super::support::CLICK_REACH);
+    let mut visual = browser.visual(cx);
+    visual.simulate_mouse_move(start, None, Modifiers::none());
+    visual.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    for step in 1..=12 {
+        let at = start + (end - start) * (step as f32 / 12.);
+        visual.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        visual.run_until_parked();
+    }
+    for _ in 0..3 {
+        let pause = Duration::from_millis(500);
+        motion_clock::advance(pause);
+        visual.executor().advance_clock(pause);
+        visual.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        visual.run_until_parked();
+    }
+    super::support::release(&mut visual, end);
+    browser.redraw(cx);
+    assert_eq!(order(&browser), expected);
+    assert!(browser.state().groups.is_empty());
+    assert!(browser.state().split_of(expected[1].as_str()).is_none());
+}

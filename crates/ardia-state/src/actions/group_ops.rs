@@ -17,6 +17,9 @@ impl Tx<'_> {
         name: &str,
         pinned: bool,
     ) -> Result<GroupId, ActionError> {
+        if groups::REORDER_ONLY {
+            return Err(ActionError::Invalid("Tab grouping is disabled"));
+        }
         let tabs = &self.with_split_partners(tabs.to_vec());
         self.require_listed_tab(
             tabs.first()

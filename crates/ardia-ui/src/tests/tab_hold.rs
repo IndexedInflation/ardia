@@ -962,3 +962,18 @@ fn a_tab_held_on_a_profile_dot_switches_once_the_motion_clock_catches_up(cx: &mu
         "a held tab switching Spaces ticks the trackpad once"
     );
 }
+
+#[gpui::test]
+fn reorder_only_moves_sidebar_tabs_without_a_group_preview(cx: &mut TestAppContext) {
+    if !ardia_state::groups::REORDER_ONLY {
+        return;
+    }
+    let (mut h, tabs) = Hold::open(cx, 4);
+    let (from, onto) = (h.row(&tabs[3]).center(), h.row(&tabs[1]).center());
+    h.hold_drop_pts(from, down(12.), onto, |v| {
+        assert!(v.debug_bounds("group-drop-ring").is_none());
+    });
+    assert!(h.state().groups.is_empty());
+    assert!(h.state().split_of(tabs[3].as_str()).is_none());
+    assert_ne!(h.order(), tabs);
+}

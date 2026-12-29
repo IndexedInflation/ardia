@@ -1410,6 +1410,7 @@ impl BrowserWindowView {
                 }
             }
             Command::NewGroupWithTabs => self.new_group_with_selection(window, cx),
+            Command::NewTabInGroup if ardia_state::groups::REORDER_ONLY => self.new_tab(window, cx),
             Command::NewTabInGroup => {
                 let group = tab
                     .as_ref()
@@ -1685,6 +1686,23 @@ impl BrowserWindowView {
             })
         });
         if tabs.is_empty() {
+            return;
+        }
+        if ardia_state::groups::REORDER_ONLY {
+            let Some(action) =
+                ardia_state::groups::move_together(&self.state, &self.window_id, &tabs)
+            else {
+                return;
+            };
+            self.dispatch(action, window, cx);
+            self.dispatch(
+                Action::SelectTabs {
+                    window: self.window_id.clone(),
+                    tabs: Vec::new(),
+                },
+                window,
+                cx,
+            );
             return;
         }
         let before: Vec<ardia_state::GroupId> = self.state.groups.keys().cloned().collect();

@@ -632,6 +632,9 @@ impl AppCoordinator {
         };
         let mut groups = 0;
         let tabs = self.insert_import_tabs(profile, window, usable, None, after, |tx, made| {
+            if ardia_state::groups::REORDER_ONLY {
+                return Ok(());
+            }
             for (node, range) in ctx.folders {
                 let start = made.partition_point(|(i, _)| *i < range.start);
                 let end = made.partition_point(|(i, _)| *i < range.end);

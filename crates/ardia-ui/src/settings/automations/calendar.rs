@@ -180,7 +180,9 @@ fn toggle(
 fn calendar_rows(view: &SettingsWindowView, calendar: &CalendarView) -> Vec<AnyElement> {
     let mut rows = vec![access_row(view, calendar)];
     if !calendar.access.connected() {
-        rows.push(group_meeting_tabs_row(view, Some(GROUPS_WITHOUT_CALENDAR)));
+        if !ardia_state::groups::REORDER_ONLY {
+            rows.push(group_meeting_tabs_row(view, Some(GROUPS_WITHOUT_CALENDAR)));
+        }
         return rows;
     }
     let live = view
@@ -259,7 +261,9 @@ fn calendar_rows(view: &SettingsWindowView, calendar: &CalendarView) -> Vec<AnyE
             .control(popup(view, "auto:countdown", 170., false, countdown_items))
             .render(view),
     );
-    rows.push(group_meeting_tabs_row(view, None));
+    if !ardia_state::groups::REORDER_ONLY {
+        rows.push(group_meeting_tabs_row(view, None));
+    }
     rows
 }
 
@@ -337,6 +341,9 @@ pub fn color_of(text: &str, fallback: gpui::Hsla) -> gpui::Hsla {
 
 pub fn blocks(view: &SettingsWindowView) -> Vec<Block> {
     if !view.system.calendar_source {
+        if ardia_state::groups::REORDER_ONLY {
+            return vec![];
+        }
         return vec![
             block(vec![], section_header(view, None, "Calendar", None)),
             block(

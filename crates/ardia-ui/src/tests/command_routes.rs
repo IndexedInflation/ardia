@@ -466,3 +466,51 @@ fn a_new_tab_asked_for_from_the_address_field_stays_out_of_the_folder(cx: &mut T
     assert_ne!(new, current);
     assert!(browser.state().group_of(new.as_str()).is_none());
 }
+
+#[gpui::test]
+fn reorder_only_moves_selected_tabs_together_and_keeps_them_independent(cx: &mut TestAppContext) {
+    if !ardia_state::groups::REORDER_ONLY {
+        return;
+    }
+    let browser = super::support::top_strip(cx);
+    let a = browser.active();
+    let b = browser.new_tab(cx, "https://b.example/");
+    let c = browser.new_tab(cx, "https://c.example/");
+    browser.select_tabs(cx, vec![c.clone(), a.clone()]);
+    run(&browser, cx, "newGroupWithTabs");
+    assert_eq!(
+        super::support::order(&browser),
+        [a.clone(), c.clone(), b.clone()]
+    );
+    assert!(browser.state().groups.is_empty());
+    browser.act(
+        cx,
+        Action::CreateGroup {
+            tabs: vec![a, c],
+            name: String::new(),
+        },
+    );
+    assert!(browser.state().groups.is_empty());
+    browser.activate_tab(cx, &b);
+    run(&browser, cx, "newGroupWithTabs");
+    assert_eq!(super::support::order(&browser)[0], b);
+}
+
+#[gpui::test]
+fn reorder_only_moves_option_shift_click_beside_the_active_tab(cx: &mut TestAppContext) {
+    if !ardia_state::groups::REORDER_ONLY {
+        return;
+    }
+    let browser = super::support::top_strip(cx);
+    let a = browser.active();
+    let b = browser.new_tab(cx, "https://b.example/");
+    let c = browser.new_tab(cx, "https://c.example/");
+    browser.activate_tab(cx, &a);
+    browser.update(cx, |view, window, cx| {
+        view.handle(crate::msg::Msg::PickTabIntoGroup(c.clone()), window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(super::support::order(&browser), [a, c.clone(), b]);
+    assert_eq!(browser.active(), c);
+    assert!(browser.state().groups.is_empty());
+}

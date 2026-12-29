@@ -18,6 +18,9 @@ fn visible(window: &BrowserWindow, group: &TabGroup) -> bool {
 }
 
 fn movable(state: &BrowserState, group: &TabGroup) -> Option<TabId> {
+    if ardia_state::groups::REORDER_ONLY {
+        return None;
+    }
     let tab = state.active_tab(group.window_id.as_str())?;
     (tab.profile_id == group.profile_id
         && !tab.live.peek

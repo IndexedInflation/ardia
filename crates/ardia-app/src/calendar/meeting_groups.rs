@@ -14,7 +14,8 @@ impl CalendarHub {
         let state = store.snapshot();
         let tab = state.tab(tab_id.as_str())?;
         let (_, key) = ardia_ui::live::meeting_of(&tab.url)?;
-        if !state.settings.auto_group_meeting_tabs
+        if ardia_state::groups::REORDER_ONLY
+            || !state.settings.auto_group_meeting_tabs
             || tab.pin.is_some()
             || tab.live.peek
             || state.split_of(tab.id.as_str()).is_some()
@@ -126,7 +127,7 @@ impl CalendarHub {
             return true;
         }
         let state = store.snapshot();
-        if !state.settings.auto_group_meeting_tabs {
+        if ardia_state::groups::REORDER_ONLY || !state.settings.auto_group_meeting_tabs {
             return false;
         }
         state.tabs.values().any(|t| {
@@ -141,7 +142,7 @@ impl CalendarHub {
             return;
         };
         let state = store.snapshot();
-        if state.settings.auto_group_meeting_tabs {
+        if !ardia_state::groups::REORDER_ONLY && state.settings.auto_group_meeting_tabs {
             let calls: Vec<ardia_state::TabId> = state
                 .tabs
                 .values()

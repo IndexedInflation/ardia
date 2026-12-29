@@ -191,6 +191,9 @@ impl Tx<'_> {
     }
 
     pub(super) fn group_with_opener(&mut self, id: &TabId, opener: &TabId, background: bool) {
+        if groups::REORDER_ONLY {
+            return;
+        }
         let (Some(tab), Some(source)) = (self.s.tabs.get(id), self.s.tabs.get(opener)) else {
             return;
         };
@@ -221,6 +224,9 @@ impl Tx<'_> {
     }
 
     pub(super) fn join_group(&mut self, group: &GroupId, id: &TabId) {
+        if groups::REORDER_ONLY {
+            return;
+        }
         let Some(window) = self.s.groups.get(group).map(|g| g.window_id.clone()) else {
             return;
         };

@@ -3997,13 +3997,12 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
             div()
                 .flex_none()
                 .relative()
-                .left(px(offset))
                 .opacity(opacity)
                 .when(
                     opacity < 0.999 && local_hidden != Some(current_slot),
                     |this| this.scale(0.95 + 0.05 * opacity),
                 )
-                .child(crate::sidebar::list_motion::hits_at_rest(slide, element))
+                .child(crate::sidebar::list_motion::hits_at_rest(slide, element).shifted(offset))
                 .into_any_element(),
         );
     }

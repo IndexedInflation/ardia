@@ -440,10 +440,26 @@ fn gap_beside_slot(index: usize, from: Option<usize>, gap: Option<usize>) -> boo
 }
 
 fn aim_gap(drag: &LocalDrag, sx: f32) -> usize {
+    if let Some(from) = drag.from {
+        let center = sx - drag.grab + drag.drag_width / 2.0;
+        let half_pitch = (drag.drag_width + GAP) / 2.0;
+        let gap = drag.gap.unwrap_or(from);
+        return drag
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != from)
+            .enumerate()
+            .take_while(|(index, (i, slot))| {
+                let offset = if *i < from { half_pitch } else { -half_pitch };
+                let margin = if *index < gap { -2.0 } else { 2.0 };
+                center > slot.left + slot.width / 2.0 + offset + margin
+            })
+            .count();
+    }
     drag.slots
         .iter()
         .enumerate()
-        .filter(|(i, _)| Some(*i) != drag.from)
         .filter(|(i, slot)| shown_left(drag, *i) + slot.width / 2.0 < sx)
         .count()
 }
@@ -454,10 +470,10 @@ fn hold_hit(
     band: f32,
     only_target: Option<&HoldTarget>,
 ) -> Option<(usize, HoldTarget, SplitHalf)> {
+    if ardia_state::groups::REORDER_ONLY || drag.from.is_some() {
+        return None;
+    }
     for (i, slot) in drag.slots.iter().enumerate() {
-        if Some(i) == drag.from {
-            continue;
-        }
         let left = shown_left(drag, i);
         match &slot.kind {
             SlotKind::Tab(id) => {
@@ -1199,8 +1215,60 @@ mod tests {
     }
 
     #[test]
-    fn dwelling_on_a_strip_tab_arms_split_only_when_slot_has_room() {
-        let (w, now) = start_local("local-hold", tab_snapshot(&["a", "b", "c"], true));
+    fn ordinary_drag_only_reorders_even_after_a_long_pause() {
+        for grab in [5.0, 50.0, 95.0] {
+            for reduced in [false, true] {
+                let w = WindowId::new("reorder-only");
+                let mut snap = tab_snapshot(&["a", "b", "c", "d"], true);
+                snap.reduced_motion = reduced;
+                defer_strip(&w, move || snap);
+                begin_local(&w, &TabId::new("a"), vec![], (100.0 + grab, 20.0), grab);
+                let now = Instant::now();
+                for (step, (dx, gap)) in
+                    [(60., 1), (52., 1), (190., 2), (330., 3), (0., 0), (104., 1)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let t = ms(now, step as u64 * 3000);
+                    assert_eq!(local_moved(&w, (100.0 + grab + dx, 20.0), t).1, None);
+                    assert_eq!(retarget_local(&w, ms(t, 2000)).1, None);
+                    with(|c| assert_eq!(c.locals[&w].spot, Some(StripSpot::Move(gap))));
+                }
+                assert_eq!(
+                    take_local_drop(&w, ms(now, 18000)).unwrap().spot,
+                    StripSpot::Move(1)
+                );
+                forget_window(&w);
+            }
+        }
+    }
+
+    #[test]
+    fn dwelling_with_a_split_pane_keeps_its_hold_targets() {
+        let w = WindowId::new("local-hold");
+        let mut snap = tab_snapshot(&["a", "b", "c"], true);
+        let panes = vec![TabId::new("a"), TabId::new("d")];
+        snap.slots[0].tabs = panes.clone();
+        snap.slots[0].kind = SlotKind::Split {
+            lead: panes[0].clone(),
+            panes: panes.clone(),
+            full: false,
+            stacked: false,
+        };
+        defer_strip(&w, move || snap);
+        begin_local(&w, &TabId::new("a"), panes, (150., 20.), 50.);
+        let now = Instant::now();
+        if ardia_state::groups::REORDER_ONLY {
+            assert_eq!(local_moved(&w, (240., 20.), now).1, None);
+            retarget_local(&w, ms(now, 3000));
+            assert!(matches!(
+                take_local_drop(&w, ms(now, 3100)).unwrap().spot,
+                StripSpot::Move(_)
+            ));
+            forget_window(&w);
+            return;
+        }
+        local_moved(&w, (295., 20.), now);
         assert!(local_moved(&w, (240.0, 20.0), now).1.is_some());
         let (changed, next_hold) = retarget_local(&w, ms(now, SPLIT_HOLD_DEBOUNCE_MS + 10));
         assert!(changed && next_hold.is_some());

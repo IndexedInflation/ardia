@@ -855,7 +855,7 @@ pub fn note_page(window: &str, on_page: bool, target: bool) -> bool {
 }
 
 pub fn into_group_band(top: f32, height: f32, y: f32, held: f32) -> bool {
-    (y - (top + height / 2.0)).abs() < height / 3.0 + held
+    !ardia_state::groups::REORDER_ONLY && (y - (top + height / 2.0)).abs() < height / 3.0 + held
 }
 
 pub fn snapshot_into(window: &str) -> Option<ardia_state::GroupId> {
@@ -1556,7 +1556,8 @@ pub fn retarget(window: &str, win: &mut Window, cx: &mut App) -> bool {
             });
             let home_page = s.profiles.at_home();
             let lone_top_app = s.kind == DragKind::Tile && s.subject.folder().is_none();
-            let holds = (s.kind == DragKind::Row || lone_top_app)
+            let holds = !ardia_state::groups::REORDER_ONLY
+                && (s.kind == DragKind::Row || lone_top_app)
                 && s.profiles.edge.edge().is_none()
                 && capsule.is_none()
                 && ((lone_top_app && home_page)

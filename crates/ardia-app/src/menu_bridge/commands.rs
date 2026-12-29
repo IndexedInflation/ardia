@@ -368,11 +368,17 @@ impl AppCoordinator {
                     .window(window.as_str())
                     .map(|w| w.chrome.selection.clone())
                     .filter(|selection| !selection.is_empty());
-                act(Action::GroupTabs {
-                    tabs: selected.unwrap_or(vec![need_tab()?]),
-                    name: String::new(),
-                    pinned: true,
-                })
+                let tabs = selected.unwrap_or(vec![need_tab()?]);
+                if ardia_state::groups::REORDER_ONLY {
+                    act(ardia_state::groups::move_together(&state, &window, &tabs)
+                        .ok_or("no movable tabs")?)
+                } else {
+                    act(Action::GroupTabs {
+                        tabs,
+                        name: String::new(),
+                        pinned: true,
+                    })
+                }
             }
             BridgeCommand::App(Command::CloseTabGroup) => {
                 let tab = need_tab()?;

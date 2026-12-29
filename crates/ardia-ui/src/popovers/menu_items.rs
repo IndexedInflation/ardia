@@ -219,6 +219,9 @@ fn group_items(
     exclude: Option<&GroupId>,
     tabs: &[TabId],
 ) -> Vec<MenuEntry> {
+    if ardia_state::groups::REORDER_ONLY {
+        return vec![];
+    }
     let item = |id: &GroupId| {
         MenuItem::new(
             SharedString::from(format!("group:{id}")),
@@ -699,11 +702,18 @@ fn grouping_items(
                     tabs: vec![tab.id.clone()],
                 }))
                 .entry(),
-            None => MenuItem::new("newGroup", "New Group")
-                .icon(Icon::Folder)
-                .shortcut(hint_when(f.active, state, "newGroupWithTabs"))
-                .msg(Msg::NewGroupWithTabs(vec![tab.id.clone()]))
-                .entry(),
+            None => MenuItem::new(
+                "newGroup",
+                if ardia_state::groups::REORDER_ONLY {
+                    "Move Tab to Start"
+                } else {
+                    "New Group"
+                },
+            )
+            .icon(Icon::Folder)
+            .shortcut(hint_when(f.active, state, "newGroupWithTabs"))
+            .msg(Msg::NewGroupWithTabs(vec![tab.id.clone()]))
+            .entry(),
         });
     }
     let groups = group_items(
@@ -1212,10 +1222,17 @@ pub fn multi_tab_menu(
                 )
             },
             with_msgs(
-                MenuItem::new("newGroup", format!("New Group with {n} Tabs"))
-                    .icon(Icon::Folder)
-                    .enabled(!all_tiles)
-                    .shortcut(hint_when(!all_tiles, state, "newGroupWithTabs")),
+                MenuItem::new(
+                    "newGroup",
+                    if ardia_state::groups::REORDER_ONLY {
+                        format!("Move {n} Tabs Together")
+                    } else {
+                        format!("New Group with {n} Tabs")
+                    },
+                )
+                .icon(Icon::Folder)
+                .enabled(!all_tiles)
+                .shortcut(hint_when(!all_tiles, state, "newGroupWithTabs")),
                 vec![Msg::NewGroupWithTabs(ids.clone())],
             ),
             move_to,
@@ -1540,6 +1557,7 @@ pub fn group_menu_with(
             ),
             MenuEntry::Separator,
             MenuItem::new("nest", "New Nested Group")
+                .enabled(!ardia_state::groups::REORDER_ONLY)
                 .icon(Icon::Folder)
                 .msg(store(Action::NewNestedGroup {
                     parent: group.clone(),
@@ -1560,11 +1578,22 @@ pub fn group_menu_with(
         .collect();
     sections(vec![
         vec![
-            MenuItem::new("newTab", "New Tab in Group")
-                .icon(Icon::Plus)
-                .shortcut(hint_when(shown, state, "newTabInGroup"))
-                .msg(Msg::NewTabInGroup(group.clone()))
-                .entry(),
+            MenuItem::new(
+                "newTab",
+                if ardia_state::groups::REORDER_ONLY {
+                    "New Tab"
+                } else {
+                    "New Tab in Group"
+                },
+            )
+            .icon(Icon::Plus)
+            .shortcut(hint_when(shown, state, "newTabInGroup"))
+            .msg(if ardia_state::groups::REORDER_ONLY {
+                Msg::command("newTab")
+            } else {
+                Msg::NewTabInGroup(group.clone())
+            })
+            .entry(),
             MenuItem::new("rename", "Rename…")
                 .icon(Icon::TextFormat)
                 .msg(Msg::Rename(Some(RenameTarget::Group(group.clone()))))
@@ -1575,6 +1604,7 @@ pub fn group_menu_with(
                 [None, None],
             ),
             MenuItem::new("duplicate", "Duplicate Group")
+                .enabled(!ardia_state::groups::REORDER_ONLY)
                 .icon(Icon::Copy)
                 .msg(store(Action::DuplicateGroup {
                     group: group.clone(),
@@ -1847,18 +1877,25 @@ pub fn sidebar_menu_with(
         ],
         new_tab_container_entries(state, &window.id, &window.profile_id),
         vec![
-            MenuItem::new("newGroup", "New Group")
-                .icon(Icon::Folder)
-                .msg(store(Action::NewTab {
-                    window: window.id.clone(),
-                    tab: NewTab::default(),
-                }))
-                .msg(store(Action::SelectTabs {
-                    window: window.id.clone(),
-                    tabs: Vec::new(),
-                }))
-                .msg(Msg::command("newGroupWithTabs"))
-                .entry(),
+            MenuItem::new(
+                "newGroup",
+                if ardia_state::groups::REORDER_ONLY {
+                    "New Tab at Start"
+                } else {
+                    "New Group"
+                },
+            )
+            .icon(Icon::Folder)
+            .msg(store(Action::NewTab {
+                window: window.id.clone(),
+                tab: NewTab::default(),
+            }))
+            .msg(store(Action::SelectTabs {
+                window: window.id.clone(),
+                tabs: Vec::new(),
+            }))
+            .msg(Msg::command("newGroupWithTabs"))
+            .entry(),
         ]
         .into_iter()
         .chain((window.kind != WindowKind::Incognito).then(|| {

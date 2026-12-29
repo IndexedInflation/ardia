@@ -505,6 +505,23 @@ impl<'a> Tx<'a> {
     }
 
     fn run(&mut self, action: Action) -> Result<(), ActionError> {
+        if groups::REORDER_ONLY
+            && matches!(
+                &action,
+                Action::CreateGroup { .. }
+                    | Action::GroupTabs { .. }
+                    | Action::AddToGroup { .. }
+                    | Action::DropIntoGroup { .. }
+                    | Action::DuplicateGroup { .. }
+                    | Action::NewNestedGroup { .. }
+                    | Action::MoveGroup {
+                        parent: Some(_),
+                        ..
+                    }
+            )
+        {
+            return Err(ActionError::Invalid("Tab grouping is disabled"));
+        }
         match action {
             Action::OpenWindow {
                 kind,

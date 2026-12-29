@@ -123,14 +123,23 @@ impl Element for ClosingGap {
 }
 
 pub struct HitsAtRest {
+    offset: Point<Pixels>,
     drawn_from_rest: Point<Pixels>,
     child: AnyElement,
 }
 
 pub fn hits_at_rest(slid_x: f32, child: AnyElement) -> HitsAtRest {
     HitsAtRest {
+        offset: gpui::point(crate::scale::px(0.), crate::scale::px(0.)),
         drawn_from_rest: gpui::point(crate::scale::px(slid_x), crate::scale::px(0.0)),
         child,
+    }
+}
+
+impl HitsAtRest {
+    pub fn shifted(mut self, x: f32) -> Self {
+        self.offset.x = crate::scale::px(x);
+        self
     }
 }
 
@@ -157,8 +166,10 @@ impl Element for HitsAtRest {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        window.with_hitbox_shift(-self.drawn_from_rest, |window| {
-            self.child.prepaint(window, cx)
+        window.with_element_offset(self.offset, |window| {
+            window.with_hitbox_shift(-self.drawn_from_rest, |window| {
+                self.child.prepaint(window, cx)
+            })
         });
     }
 

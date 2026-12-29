@@ -83,7 +83,7 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = ["s
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFCGTypes"] }
 
 [features]
-bin = []
+bin = ["ardia-state/reorder-only"]
 test-build = []
 attached-harness = ["gpui_platform/x11"]
 hot-reload = ["gpui/hot-reload"]

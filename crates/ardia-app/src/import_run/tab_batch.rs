@@ -196,7 +196,8 @@ impl AppCoordinator {
                     tabs: made.iter().map(|(_, id)| id.clone()).collect(),
                 })?;
             }
-            if let Some((name, pinned_group)) = group
+            if !ardia_state::groups::REORDER_ONLY
+                && let Some((name, pinned_group)) = group
                 && !loose.is_empty()
             {
                 tx.run_batch_action(ardia_state::Action::GroupTabs {

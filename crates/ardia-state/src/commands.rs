@@ -669,13 +669,27 @@ pub const COMMANDS: &[CommandSpec] = &[
         .symbol("menubar.rectangle")
         .keys(&["⇧⌘B"])
         .off_in_little(),
-    spec(Command::NewTabInGroup, "New Tab in Group")
-        .keys(&["⌥⌘T", "⌃⌘C"])
-        .window_off(),
-    spec(Command::NewGroupWithTabs, "New Group with Tab")
-        .symbol("folder.badge.plus")
-        .keys(&["⌃⌘N", "⌃⌘P"])
-        .window_off(),
+    spec(
+        Command::NewTabInGroup,
+        if crate::groups::REORDER_ONLY {
+            "New Tab"
+        } else {
+            "New Tab in Group"
+        },
+    )
+    .keys(&["⌥⌘T", "⌃⌘C"])
+    .window_off(),
+    spec(
+        Command::NewGroupWithTabs,
+        if crate::groups::REORDER_ONLY {
+            "Move Tab to Start"
+        } else {
+            "New Group with Tab"
+        },
+    )
+    .symbol("folder.badge.plus")
+    .keys(&["⌃⌘N", "⌃⌘P"])
+    .window_off(),
     spec(Command::CleanUpTabs, "Clean Up Tabs")
         .symbol("sparkles")
         .keys(&["⌥⌘K"])

@@ -380,7 +380,11 @@ pub fn menu_marks(
         if for_group > 1 {
             marks.retitle(
                 "newGroupWithTabs",
-                format!("New Group with {}", plural(for_group, "Tab")),
+                if ardia_state::groups::REORDER_ONLY {
+                    format!("Move {for_group} Tabs Together")
+                } else {
+                    format!("New Group with {}", plural(for_group, "Tab"))
+                },
             );
         }
         let bar = &w.chrome.command_bar;

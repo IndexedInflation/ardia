@@ -45,6 +45,9 @@ impl Tx<'_> {
     }
 
     pub(super) fn join_current_group(&mut self, id: &TabId, current: Option<&TabId>) {
+        if crate::groups::REORDER_ONLY {
+            return;
+        }
         let Some(tab) = self.s.tabs.get(id).filter(|t| t.pin.is_none()) else {
             return;
         };

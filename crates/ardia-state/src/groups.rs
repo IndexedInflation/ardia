@@ -6,6 +6,43 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub const REORDER_ONLY: bool = cfg!(feature = "reorder-only");
+
+pub fn move_together(
+    state: &crate::BrowserState,
+    window: &WindowId,
+    tabs: &[TabId],
+) -> Option<crate::Action> {
+    let w = state.window(window.as_str())?;
+    let loose = |id: &TabId| {
+        state
+            .tab(id.as_str())
+            .is_some_and(|t| t.profile_id == w.profile_id && t.pin.is_none())
+    };
+    let selected: HashSet<_> = tabs.iter().collect();
+    let moving: Vec<_> = w
+        .tab_ids
+        .iter()
+        .filter(|t| selected.contains(t) && loose(t))
+        .cloned()
+        .collect();
+    let first = moving.first()?;
+    let start = if moving.len() > 1 {
+        w.tab_ids.iter().position(|t| t == first)?
+    } else {
+        0
+    };
+    let before = w.tab_ids[start..]
+        .iter()
+        .find(|t| !selected.contains(t) && loose(t))
+        .cloned();
+    Some(crate::Action::MoveTabs {
+        tabs: moving,
+        window: window.clone(),
+        before,
+    })
+}
+
 string_enum!(GroupColor {
     Grey = "grey",
     Blue = "blue",

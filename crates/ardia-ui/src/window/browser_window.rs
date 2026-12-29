@@ -2038,16 +2038,32 @@ impl BrowserWindowView {
             .and_then(|w| w.active_tab().cloned())
             .filter(|active| *active != tab && unpinned(active) && unpinned(&tab));
         if let Some(active) = active {
-            let joining = match self.state.group_of(active.as_str()) {
-                Some(group) => Action::AddToGroup {
-                    group: group.id.clone(),
+            let joining = if ardia_state::groups::REORDER_ONLY {
+                let before = self.state.window(self.window_id.as_str()).and_then(|w| {
+                    w.tab_ids
+                        .iter()
+                        .skip_while(|id| **id != active)
+                        .skip(1)
+                        .find(|id| **id != tab)
+                        .cloned()
+                });
+                Action::MoveTabs {
                     tabs: vec![tab.clone()],
-                },
-                None => Action::GroupTabs {
-                    tabs: vec![active, tab.clone()],
-                    name: String::new(),
-                    pinned: true,
-                },
+                    window: self.window_id.clone(),
+                    before,
+                }
+            } else {
+                match self.state.group_of(active.as_str()) {
+                    Some(group) => Action::AddToGroup {
+                        group: group.id.clone(),
+                        tabs: vec![tab.clone()],
+                    },
+                    None => Action::GroupTabs {
+                        tabs: vec![active, tab.clone()],
+                        name: String::new(),
+                        pinned: true,
+                    },
+                }
             };
             self.host.dispatch(joining);
         }
@@ -6735,6 +6751,8 @@ pub(crate) fn drop_tab_actions(
             .map(|g| g.id.clone())
     });
     let current_group = state.group_of(tab.as_str()).map(|g| g.id.clone());
+    let target_group = target_group
+        .filter(|g| !ardia_state::groups::REORDER_ONLY || Some(g) == current_group.as_ref());
     let move_to_before = |dispatch: &mut dyn FnMut(Action)| {
         let order: Vec<TabId> = snapshot()
             .window(window_id.as_str())

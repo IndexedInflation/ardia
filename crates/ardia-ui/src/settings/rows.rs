@@ -255,6 +255,16 @@ impl Row {
     }
 
     pub fn available_in(&self, system: &System) -> bool {
+        if ardia_state::groups::REORDER_ONLY
+            && matches!(
+                self.id,
+                "tabs.tabHold"
+                    | "automations.groupMeetingTabs"
+                    | "shortcuts.cmdClickCreatesTabGroup"
+            )
+        {
+            return false;
+        }
         match self.when {
             When::Unavailable => false,
             When::MacOnly => ardia_state::platform::Platform::current().is_mac(),
@@ -1165,8 +1175,8 @@ pub const ROWS: &[Row] = &[
     row("shortcuts.cmdClickCreatesTabGroup", Shortcuts, "Clicks", "⌘-clicking links creates tab groups", Toggle("cmdClickCreatesTabGroup"))
         .says("Puts the link's background tab in a tab group with the page you clicked it on.")
         .keys("command click cmd click control click ctrl click tab group auto group automatic grouping group tabs nested tabs background tab"),
-    row("shortcuts.optShiftClickOpensInGroup", Shortcuts, "Clicks", "⌥⇧-click a tab to group it with the current tab", Toggle("optShiftClickOpensInGroup"))
-        .says("Opens the tab in a group with the current tab.")
+    row("shortcuts.optShiftClickOpensInGroup", Shortcuts, "Clicks", if ardia_state::groups::REORDER_ONLY { "⌥⇧-click to move a tab beside the current tab" } else { "⌥⇧-click a tab to group it with the current tab" }, Toggle("optShiftClickOpensInGroup"))
+        .says(if ardia_state::groups::REORDER_ONLY { "Places the tab immediately after the current tab." } else { "Opens the tab in a group with the current tab." })
         .keys("option shift click split"),
     row("shortcuts.mouseGestures", Shortcuts, "Clicks", "Mouse gestures", Toggle("mouseGestures"))
         .explains("Hold the right button and draw on a page: ← Back, → Forward, ↑↓ Reload, ↓→ Close Tab, ←↑ Reopen Closed Tab, →↑ New Tab, ↑← and ↑→ switch tabs. A right-click without drawing still opens the menu.")
